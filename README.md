@@ -45,3 +45,5 @@ Course laboratory and Kubernetes manifests. Implementations and integration test
 - [2.7 — PostgreSQL StatefulSet and persisted counter](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/2.7/ping-pong) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50978259343)
 
 - [2.8 — Persistent todo database](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/2.8/todo-backend) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50978259343)
+
+- [2.9 — Hourly Wikipedia todo CronJob](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/2.9/wikipedia-job) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50978259343)
