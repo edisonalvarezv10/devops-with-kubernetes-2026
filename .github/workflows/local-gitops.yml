@@ -4,7 +4,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: course-releases
+  group: course-gitops
   cancel-in-progress: false
 jobs:
   labs:
@@ -128,7 +128,7 @@ jobs:
           # GitOps: Argo CD
           The Applications track the main branch and automatically reconcile their directories. Apply each Application once after installing Argo CD; the controller, not kubectl, applies workload configurations. For the free CI validation, application images are built and imported into an ephemeral k3d cluster; in a persistent cluster use immutable registry images and install the postgres-auth Secrets outside Git. No GKE or permanent online environment is claimed.
           EOF
-          git add gitops; git commit -m 'Add declarative Argo CD application directories'; git pull --rebase origin main; git push origin HEAD:main
+          git add gitops; git commit -m 'Add declarative Argo CD application directories'; git pull --rebase origin main; git pull --rebase origin main; git push origin HEAD:main
           for deploy in argocd-server argocd-repo-server; do kubectl -n argocd rollout status deployment/$deploy --timeout=300s; done
           kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
           kubectl apply -f gitops/applications
@@ -146,7 +146,7 @@ jobs:
            f=Path('gitops')/group/(app+'-manifests-deployment.yaml')
            d=yaml.safe_load(f.read_text()); d['spec']['template']['metadata'].setdefault('annotations',{})['gitops-course/revision']='updated-by-commit'; f.write_text(yaml.safe_dump(d,sort_keys=False))
           PY
-          git add gitops; git commit -m 'Change GitOps desired state for both environments'; git push origin HEAD:main
+          git add gitops; git commit -m 'Change GitOps desired state for both environments'; git pull --rebase origin main; git push origin HEAD:main
           # Request only a repository refresh, not a sync; automated sync must deploy the change.
           for app in exercises project; do kubectl -n argocd annotate application "$app" argocd.argoproj.io/refresh=hard --overwrite; done
           for pair in exercises:log-output project:todo-app; do
@@ -160,7 +160,7 @@ jobs:
            kubectl -n argocd get application "$ns" -o yaml > gitops/evidence/$ns-updated.yaml
           done
           printf '\n- [4.7 and 4.8 — Argo CD GitOps](https://github.com/%s/tree/4.8/gitops) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
-          git add gitops README.md; git commit -m 'Verify Argo CD auto sync after Git changes'; git push origin HEAD:main
+          git add gitops README.md; git commit -m 'Verify Argo CD auto sync after Git changes'; git pull --rebase origin main; git push origin HEAD:main
           for tag in 4.7 4.8; do gh release create "$tag" --target "$(git rev-parse HEAD)" --title "$tag" --notes "Real Argo CD automated sync in ephemeral local cluster: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"; done
       - name: Cleanup
         if: always()
