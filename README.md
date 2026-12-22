@@ -47,3 +47,5 @@ Course laboratory and Kubernetes manifests. Implementations and integration test
 - [2.8 — Persistent todo database](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/2.8/todo-backend) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50978259343)
 
 - [2.9 — Hourly Wikipedia todo CronJob](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/2.9/wikipedia-job) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50978259343)
+
+- [3.9 — DBaaS versus self-managed PostgreSQL comparison](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/3.9/todo-app) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50979112839)
