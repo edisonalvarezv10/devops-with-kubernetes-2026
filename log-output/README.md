@@ -22,3 +22,7 @@ The UUID should remain constant across log entries.
     kubectl apply -f manifests/deployment.yaml
     kubectl rollout restart deployment/log-output
     kubectl logs deployment/log-output --follow
+
+## Ingress (1.7)
+
+Build/import log-output:1.7; cluster mapping -p "8081:80@loadbalancer"; kubectl apply -f manifests; visit http://localhost:8081 .
