@@ -15,11 +15,11 @@ spec:
     spec:
       containers:
         - name: todo-backend
-          image: todo-backend:2.2
+          image: todo-backend:2.6
           imagePullPolicy: IfNotPresent
-          env:
-            - name: PORT
-              value: "8080"
+          envFrom:
+            - configMapRef:
+                name: todo-config
           ports:
             - containerPort: 8080
           readinessProbe:

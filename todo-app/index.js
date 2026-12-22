@@ -1,11 +1,11 @@
 const http = require('node:http');
 const fs = require('node:fs/promises');
-const port = Number(process.env.PORT || 8080);
-const cache = '/cache/image.jpg';
-const ttl = 10 * 60 * 1000;
+const port = Number(process.env.PORT);
+const cache = process.env.CACHE_FILE;
+const ttl = Number(process.env.CACHE_TTL_MS);
 let pending;
 const refresh = async () => {
-  const response = await fetch('https://picsum.photos/1200', {signal: AbortSignal.timeout(30000)});
+  const response = await fetch(process.env.IMAGE_URL, {signal: AbortSignal.timeout(30000)});
   if (!response.ok) throw new Error('Image request failed: ' + response.status);
   const bytes = Buffer.from(await response.arrayBuffer());
   await fs.writeFile(cache + '.tmp', bytes); await fs.rename(cache + '.tmp', cache); return bytes;
