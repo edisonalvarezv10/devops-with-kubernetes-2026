@@ -1,0 +1,133 @@
+name: Local resources and Prometheus labs
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/local-resources-prometheus.yml']
+permissions:
+  contents: write
+concurrency:
+  group: course-releases
+  cancel-in-progress: false
+jobs:
+  labs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start free ephemeral k3d cluster
+        run: |
+          curl -fsSL https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64 -o /tmp/k3d
+          sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
+          mkdir -p /tmp/dwk-share /tmp/dwk-todo
+          chmod 0777 /tmp/dwk-share /tmp/dwk-todo
+          k3d cluster create dwk -a 2 --wait -p '8081:80@loadbalancer' --volume /tmp/dwk-share:/mnt/dwk-shared@all --volume /tmp/dwk-todo:/mnt/dwk-todo@all
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: Exercise 4.3 - actual Prometheus query
+        run: |
+          set -euo pipefail
+          mkdir -p prometheus
+          cat > prometheus/query.promql <<'EOF'
+          count(kube_pod_info{namespace="prometheus",created_by_kind="StatefulSet"})
+          EOF
+          kubectl create namespace prometheus
+          cat > prometheus/statefulset.yaml <<'EOF'
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: sample
+            namespace: prometheus
+          spec:
+            clusterIP: None
+            selector:
+              app: sample
+            ports:
+            - port: 80
+          ---
+          apiVersion: apps/v1
+          kind: StatefulSet
+          metadata:
+            name: sample
+            namespace: prometheus
+          spec:
+            serviceName: sample
+            replicas: 3
+            selector:
+              matchLabels:
+                app: sample
+            template:
+              metadata:
+                labels:
+                  app: sample
+              spec:
+                containers:
+                - name: nginx
+                  image: nginx:1.28-alpine
+                  ports:
+                  - containerPort: 80
+          EOF
+          kubectl apply -f prometheus/statefulset.yaml
+          kubectl -n prometheus rollout status statefulset/sample --timeout=180s
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+          helm repo update
+          helm upgrade --install prom prometheus-community/prometheus -n monitoring --create-namespace --set alertmanager.enabled=false --set prometheus-pushgateway.enabled=false --set server.persistentVolume.enabled=false --wait --timeout 5m
+          kubectl -n monitoring port-forward svc/prom-prometheus-server 9090:80 >/tmp/prom-forward.log 2>&1 &
+          for i in $(seq 1 90); do
+            if curl -fsSG --data-urlencode "query=$(cat prometheus/query.promql)" http://127.0.0.1:9090/api/v1/query > /tmp/result.json && jq -e '.data.result[0].value[1] == "3"' /tmp/result.json; then break; fi
+            [ "$i" -lt 90 ] || exit 1
+            sleep 2
+          done
+          cp /tmp/result.json prometheus/result.json
+          cat > prometheus/README.md <<'EOF'
+          # Exercise 4.3 – Prometheus
+          Run the query in query.promql in the Prometheus UI (port-forward service prom-prometheus-server in monitoring to local port 9090). It counts pods in namespace prometheus whose owner is a StatefulSet. The sample StatefulSet has three replicas. The API result is in result.json and was obtained from a real ephemeral k3d cluster, not GKE.
+          EOF
+          printf '\n- [4.3 — Prometheus query](https://github.com/%s/tree/4.3/prometheus) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
+          git add prometheus README.md
+          git commit -m 'Exercise 4.3: verify StatefulSet pod count via Prometheus'
+          git push origin HEAD:main
+          gh release create 4.3 --target "$(git rev-parse HEAD)" --title 4.3 --notes "Real local Prometheus query; https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Exercise 3.11 - resource requests and limits
+        if: always() && !cancelled()
+        run: |
+          set -euo pipefail
+          git status --short
+          python - <<'PY'
+          import yaml
+          from pathlib import Path
+          for path in [*Path('todo-app/manifests').glob('*.yaml'), *Path('todo-backend/manifests').glob('*.yaml'), *Path('todo-backend/database').glob('*.yaml')]:
+              docs=list(yaml.safe_load_all(path.read_text()))
+              changed=False
+              for doc in docs:
+                  if not doc or doc.get('kind') not in ('Deployment','StatefulSet'): continue
+                  for c in doc['spec']['template']['spec']['containers']:
+                      db=doc['kind']=='StatefulSet'
+                      c['resources']={'requests':{'cpu':'100m' if db else '50m','memory':'128Mi' if db else '64Mi'},'limits':{'cpu':'500m' if db else '250m','memory':'512Mi' if db else '256Mi'}}
+                      changed=True
+              if changed: path.write_text(yaml.safe_dump_all(docs,sort_keys=False))
+          PY
+          kubectl apply -f todo-app/namespace.yaml
+          kubectl -n project create secret generic postgres-auth --from-literal=POSTGRES_USER=app --from-literal=POSTGRES_DB=app --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          kubectl apply -f todo-backend/database/postgres.yaml
+          kubectl -n project rollout status statefulset/postgres --timeout=240s
+          docker build -t todo-app:2.6 todo-app
+          docker build -t todo-backend:2.8 todo-backend
+          k3d image import todo-app:2.6 todo-backend:2.8 -c dwk
+          kubectl apply -f todo-app/manifests
+          kubectl apply -f todo-backend/manifests
+          kubectl -n project rollout status deploy/todo-app --timeout=180s
+          kubectl -n project rollout status deploy/todo-backend --timeout=180s
+          mkdir -p todo-app/evidence
+          kubectl -n project get pods -o custom-columns=NAME:.metadata.name,CPU_REQUEST:.spec.containers[0].resources.requests.cpu,MEM_REQUEST:.spec.containers[0].resources.requests.memory,CPU_LIMIT:.spec.containers[0].resources.limits.cpu,MEM_LIMIT:.spec.containers[0].resources.limits.memory | tee todo-app/evidence/resources.txt
+          kubectl -n project exec deploy/todo-backend -- node -e 'fetch("http://127.0.0.1:8080/todos").then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).then(console.log).catch(e=>{console.error(e);process.exit(1)})'
+          printf '\n## Resource requests and limits\nThe project runs in a temporary local k3d cluster, with CPU and memory requests and limits for all three workloads. See evidence/resources.txt for declared values. No GKE deployment was performed.\n' >> todo-app/README.md
+          printf '\n- [3.11 — Resource requests and limits](https://github.com/%s/tree/3.11/todo-app) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
+          git add todo-app todo-backend README.md
+          git commit -m 'Exercise 3.11: verify resource requests and limits locally'
+          git push origin HEAD:main
+          gh release create 3.11 --target "$(git rev-parse HEAD)" --title 3.11 --notes "Local Kubernetes test; https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Clean up
+        if: always()
+        run: k3d cluster delete dwk
