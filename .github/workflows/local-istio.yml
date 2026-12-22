@@ -1,0 +1,91 @@
+name: Istio ambient mesh local lab
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: course-releases
+  cancel-in-progress: false
+jobs:
+  labs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Start k3d cluster
+        run: |
+          curl -fsSL https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64 -o /tmp/k3d
+          sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
+          mkdir -p /tmp/dwk-share /tmp/dwk-todo
+          chmod 0777 /tmp/dwk-share /tmp/dwk-todo
+          k3d cluster create dwk -a 2 --wait -p '8081:80@loadbalancer' --k3s-arg '--disable=traefik@server:*' --image rancher/k3s:v1.34.1-k3s1
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: Verify Istio and Kiali in k3d
+        run: |
+          set -euo pipefail
+          mkdir -p mesh/bookinfo
+          curl -fsSL https://istio.io/downloadIstio | ISTIO_VERSION=1.32.2 sh -
+          export PATH="$PWD/istio-1.32.2/bin:$PATH"
+          S="$PWD/istio-1.32.2/samples"
+          istioctl install --set profile=ambient --set values.global.platform=k3d --skip-confirmation
+          kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/experimental-install.yaml
+          kubectl apply -f "$S/bookinfo/platform/kube/bookinfo.yaml"
+          kubectl apply -f "$S/bookinfo/platform/kube/bookinfo-versions.yaml"
+          kubectl apply -f "$S/bookinfo/gateway-api/bookinfo-gateway.yaml"
+          kubectl annotate gateway bookinfo-gateway networking.istio.io/service-type=ClusterIP --overwrite
+          kubectl label ns default istio.io/dataplane-mode=ambient --overwrite
+          kubectl apply -f "$S/addons/prometheus.yaml"
+          kubectl apply -f "$S/addons/kiali.yaml"
+          kubectl rollout status deploy/productpage-v1 --timeout=240s
+          kubectl -n istio-system rollout status deploy/kiali --timeout=240s
+          kubectl -n istio-system rollout status deploy/prometheus --timeout=240s
+          kubectl wait --for=condition=Programmed gateway/bookinfo-gateway --timeout=240s
+          kubectl port-forward svc/bookinfo-gateway-istio 8085:80 >/tmp/bookinfo-forward.log 2>&1 &
+          for i in $(seq 1 90); do if curl -fsS http://127.0.0.1:8085/productpage > /tmp/bookinfo.html && grep -q 'Book Details' /tmp/bookinfo.html; then break; fi; [ "$i" -lt 90 ] || exit 1; sleep 2; done
+          istioctl waypoint apply --enroll-namespace
+          kubectl wait --for=condition=Programmed gateway/waypoint --timeout=240s
+          cat > mesh/bookinfo/route.yaml <<'EOF'
+          apiVersion: gateway.networking.k8s.io/v1
+          kind: HTTPRoute
+          metadata:
+            name: reviews
+          spec:
+            parentRefs:
+            - group: ''
+              kind: Service
+              name: reviews
+              port: 9080
+            rules:
+            - backendRefs:
+              - name: reviews-v1
+                port: 9080
+                weight: 90
+              - name: reviews-v2
+                port: 9080
+                weight: 10
+          EOF
+          kubectl apply -f mesh/bookinfo/route.yaml
+          for i in $(seq 1 45); do curl -fsS http://127.0.0.1:8085/productpage >> /tmp/bookinfo-traffic.html; done
+          kubectl get httproute reviews -o yaml > mesh/bookinfo/route-status.yaml
+          kubectl get pods -o wide > mesh/bookinfo/pods.txt
+          kubectl -n istio-system get pods -o wide > mesh/bookinfo/mesh-pods.txt
+          kubectl -n istio-system port-forward svc/kiali 20001:20001 >/tmp/kiali.log 2>&1 &
+          for i in $(seq 1 30); do if curl -fsS 'http://127.0.0.1:20001/kiali/api/namespaces' > mesh/bookinfo/kiali-namespaces.json; then break; fi; [ "$i" -lt 30 ] || exit 1; sleep 2; done
+          sleep 20
+          curl -fsS 'http://127.0.0.1:20001/kiali/api/namespaces/default/graph?duration=60s&graphType=app&includeIdleEdges=false' > mesh/bookinfo/kiali-graph.json
+          jq -e '.elements.nodes | length>0' mesh/bookinfo/kiali-graph.json
+          cat > mesh/bookinfo/README.md <<'EOF'
+          # Istio ambient Bookinfo
+          Real local k3d run of the Istio Getting Started sample, including gateway, ambient enrollment, waypoint, 90/10 HTTPRoute, Prometheus and Kiali graph API. For the graphical UI port-forward svc/kiali in istio-system to port 20001. See the workflow and captured graph.
+          EOF
+          printf '\n- [5.2 — Istio ambient and Kiali](https://github.com/%s/tree/5.2/mesh/bookinfo) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
+          git add mesh/bookinfo README.md; git commit -m 'Exercise 5.2: Istio ambient Bookinfo and Kiali evidence'; git pull --rebase origin main; git push origin HEAD:main
+          gh release create 5.2 --target "$(git rev-parse HEAD)" --title 5.2 --notes "Istio ambient mesh in ephemeral local cluster: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Cleanup
+        if: always()
+        run: k3d cluster delete dwk
