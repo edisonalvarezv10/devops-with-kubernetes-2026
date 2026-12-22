@@ -12,6 +12,8 @@ spec:
     metadata:
       labels:
         app: todo-app
+      annotations:
+        gitops-course/revision: updated-by-commit
     spec:
       securityContext:
         fsGroup: 1000
