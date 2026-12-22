@@ -1,0 +1,3 @@
+NAME                          READY   STATUS    RESTARTS   AGE
+log-output-567c78488f-6r5kh   1/2     Running   0          13s
+ping-pong-5655db7f9b-p2mts    0/1     Running   0          13s

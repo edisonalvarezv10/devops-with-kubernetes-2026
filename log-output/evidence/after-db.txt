@@ -1,0 +1,4 @@
+NAME                          READY   STATUS    RESTARTS   AGE
+log-output-567c78488f-6r5kh   2/2     Running   0          27s
+ping-pong-5655db7f9b-p2mts    1/1     Running   0          27s
+postgres-0                    1/1     Running   0          13s
