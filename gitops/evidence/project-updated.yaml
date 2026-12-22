@@ -1,0 +1,235 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"argoproj.io/v1alpha1","kind":"Application","metadata":{"annotations":{},"name":"project","namespace":"argocd"},"spec":{"destination":{"namespace":"project","server":"https://kubernetes.default.svc"},"project":"default","source":{"path":"gitops/project","repoURL":"https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git","targetRevision":"main"},"syncPolicy":{"automated":{"prune":true,"selfHeal":true},"syncOptions":["CreateNamespace=true"]}}}
+  creationTimestamp: "2026-12-22T23:25:57Z"
+  generation: 22
+  name: project
+  namespace: argocd
+  resourceVersion: "1512"
+  uid: 4cfef01b-8f01-465d-9b71-85e0d0491f25
+spec:
+  destination:
+    namespace: project
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    path: gitops/project
+    repoURL: https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git
+    targetRevision: main
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+status:
+  controllerNamespace: argocd
+  health:
+    lastTransitionTime: "2026-12-22T23:26:22Z"
+    status: Healthy
+  history:
+  - deployStartedAt: "2026-12-22T23:25:58Z"
+    deployedAt: "2026-12-22T23:25:59Z"
+    id: 0
+    initiatedBy:
+      automated: true
+    revision: 4b30bc891cdf722b5e3badfa27bf9023a88902f6
+    source:
+      path: gitops/project
+      repoURL: https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git
+      targetRevision: main
+  - deployStartedAt: "2026-12-22T23:26:20Z"
+    deployedAt: "2026-12-22T23:26:21Z"
+    id: 1
+    initiatedBy:
+      automated: true
+    revision: bc822110b618ca3e829ef12cb6269a0c6b71b416
+    source:
+      path: gitops/project
+      repoURL: https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git
+      targetRevision: main
+  operationState:
+    finishedAt: "2026-12-22T23:26:21Z"
+    message: successfully synced (all tasks run)
+    operation:
+      initiatedBy:
+        automated: true
+      retry:
+        limit: 5
+      sync:
+        prune: true
+        revision: bc822110b618ca3e829ef12cb6269a0c6b71b416
+        syncOptions:
+        - CreateNamespace=true
+    phase: Succeeded
+    startedAt: "2026-12-22T23:26:20Z"
+    syncResult:
+      resources:
+      - group: ""
+        hookPhase: Running
+        kind: ConfigMap
+        message: configmap/todo-config unchanged
+        name: todo-config
+        namespace: project
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: ""
+        hookPhase: Running
+        kind: PersistentVolumeClaim
+        message: persistentvolumeclaim/todo-cache unchanged
+        name: todo-cache
+        namespace: project
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: ""
+        hookPhase: Running
+        kind: Service
+        message: service/postgres unchanged
+        name: postgres
+        namespace: project
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: ""
+        hookPhase: Running
+        kind: Service
+        message: service/todo-backend unchanged
+        name: todo-backend
+        namespace: project
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: ""
+        hookPhase: Running
+        kind: Service
+        message: service/todo-app unchanged
+        name: todo-app
+        namespace: project
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: apps
+        hookPhase: Running
+        images:
+        - todo-backend:2.10
+        kind: Deployment
+        message: deployment.apps/todo-backend unchanged
+        name: todo-backend
+        namespace: project
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: apps
+        hookPhase: Running
+        images:
+        - todo-app:4.5
+        kind: Deployment
+        message: deployment.apps/todo-app configured
+        name: todo-app
+        namespace: project
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: apps
+        hookPhase: Running
+        images:
+        - postgres:16-alpine
+        kind: StatefulSet
+        message: statefulset.apps/postgres configured
+        name: postgres
+        namespace: project
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: networking.k8s.io
+        hookPhase: Running
+        kind: Ingress
+        message: ingress.networking.k8s.io/todo-app unchanged
+        name: todo-app
+        namespace: project
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      revision: bc822110b618ca3e829ef12cb6269a0c6b71b416
+      source:
+        path: gitops/project
+        repoURL: https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git
+        targetRevision: main
+  reconciledAt: "2026-12-22T23:26:21Z"
+  resourceHealthSource: appTree
+  resources:
+  - kind: ConfigMap
+    name: todo-config
+    namespace: project
+    status: Synced
+    version: v1
+  - kind: PersistentVolumeClaim
+    name: todo-cache
+    namespace: project
+    status: Synced
+    version: v1
+  - kind: Service
+    name: postgres
+    namespace: project
+    status: Synced
+    version: v1
+  - kind: Service
+    name: todo-app
+    namespace: project
+    status: Synced
+    version: v1
+  - kind: Service
+    name: todo-backend
+    namespace: project
+    status: Synced
+    version: v1
+  - group: apps
+    kind: Deployment
+    name: todo-app
+    namespace: project
+    status: Synced
+    version: v1
+  - group: apps
+    kind: Deployment
+    name: todo-backend
+    namespace: project
+    status: Synced
+    version: v1
+  - group: apps
+    kind: StatefulSet
+    name: postgres
+    namespace: project
+    status: Synced
+    version: v1
+  - group: networking.k8s.io
+    kind: Ingress
+    name: todo-app
+    namespace: project
+    status: Synced
+    version: v1
+  sourceHydrator: {}
+  sourceType: Directory
+  summary:
+    externalURLs:
+    - http://172.18.0.2/
+    - http://172.18.0.2/todos
+    images:
+    - postgres:16-alpine
+    - todo-app:4.5
+    - todo-backend:2.10
+  sync:
+    comparedTo:
+      destination:
+        namespace: project
+        server: https://kubernetes.default.svc
+      source:
+        path: gitops/project
+        repoURL: https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git
+        targetRevision: main
+    revision: bc822110b618ca3e829ef12cb6269a0c6b71b416
+    status: Synced

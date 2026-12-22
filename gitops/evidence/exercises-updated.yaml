@@ -1,0 +1,222 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"argoproj.io/v1alpha1","kind":"Application","metadata":{"annotations":{},"name":"exercises","namespace":"argocd"},"spec":{"destination":{"namespace":"exercises","server":"https://kubernetes.default.svc"},"project":"default","source":{"path":"gitops/exercises","repoURL":"https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git","targetRevision":"main"},"syncPolicy":{"automated":{"prune":true,"selfHeal":true},"syncOptions":["CreateNamespace=true"]}}}
+  creationTimestamp: "2026-12-22T23:25:57Z"
+  generation: 20
+  name: exercises
+  namespace: argocd
+  resourceVersion: "1510"
+  uid: cd24f23d-1f85-4dec-a69c-6063c7cf37cd
+spec:
+  destination:
+    namespace: exercises
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    path: gitops/exercises
+    repoURL: https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git
+    targetRevision: main
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+status:
+  controllerNamespace: argocd
+  health:
+    lastTransitionTime: "2026-12-22T23:26:22Z"
+    status: Healthy
+  history:
+  - deployStartedAt: "2026-12-22T23:25:58Z"
+    deployedAt: "2026-12-22T23:25:59Z"
+    id: 0
+    initiatedBy:
+      automated: true
+    revision: 4b30bc891cdf722b5e3badfa27bf9023a88902f6
+    source:
+      path: gitops/exercises
+      repoURL: https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git
+      targetRevision: main
+  - deployStartedAt: "2026-12-22T23:26:20Z"
+    deployedAt: "2026-12-22T23:26:21Z"
+    id: 1
+    initiatedBy:
+      automated: true
+    revision: bc822110b618ca3e829ef12cb6269a0c6b71b416
+    source:
+      path: gitops/exercises
+      repoURL: https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git
+      targetRevision: main
+  operationState:
+    finishedAt: "2026-12-22T23:26:21Z"
+    message: successfully synced (all tasks run)
+    operation:
+      initiatedBy:
+        automated: true
+      retry:
+        limit: 5
+      sync:
+        prune: true
+        revision: bc822110b618ca3e829ef12cb6269a0c6b71b416
+        syncOptions:
+        - CreateNamespace=true
+    phase: Succeeded
+    startedAt: "2026-12-22T23:26:20Z"
+    syncResult:
+      resources:
+      - group: ""
+        hookPhase: Running
+        kind: ConfigMap
+        message: configmap/log-output-config unchanged
+        name: log-output-config
+        namespace: exercises
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: ""
+        hookPhase: Running
+        kind: Service
+        message: service/postgres unchanged
+        name: postgres
+        namespace: exercises
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: ""
+        hookPhase: Running
+        kind: Service
+        message: service/log-output unchanged
+        name: log-output
+        namespace: exercises
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: ""
+        hookPhase: Running
+        kind: Service
+        message: service/ping-pong unchanged
+        name: ping-pong
+        namespace: exercises
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: apps
+        hookPhase: Running
+        images:
+        - ping-pong:4.1
+        kind: Deployment
+        message: deployment.apps/ping-pong unchanged
+        name: ping-pong
+        namespace: exercises
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: apps
+        hookPhase: Running
+        images:
+        - log-output:2.5
+        - log-output:2.5
+        kind: Deployment
+        message: deployment.apps/log-output configured
+        name: log-output
+        namespace: exercises
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: apps
+        hookPhase: Running
+        images:
+        - postgres:16-alpine
+        kind: StatefulSet
+        message: statefulset.apps/postgres configured
+        name: postgres
+        namespace: exercises
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: networking.k8s.io
+        hookPhase: Running
+        kind: Ingress
+        message: ingress.networking.k8s.io/log-output unchanged
+        name: log-output
+        namespace: exercises
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      revision: bc822110b618ca3e829ef12cb6269a0c6b71b416
+      source:
+        path: gitops/exercises
+        repoURL: https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git
+        targetRevision: main
+  reconciledAt: "2026-12-22T23:26:21Z"
+  resourceHealthSource: appTree
+  resources:
+  - kind: ConfigMap
+    name: log-output-config
+    namespace: exercises
+    status: Synced
+    version: v1
+  - kind: Service
+    name: log-output
+    namespace: exercises
+    status: Synced
+    version: v1
+  - kind: Service
+    name: ping-pong
+    namespace: exercises
+    status: Synced
+    version: v1
+  - kind: Service
+    name: postgres
+    namespace: exercises
+    status: Synced
+    version: v1
+  - group: apps
+    kind: Deployment
+    name: log-output
+    namespace: exercises
+    status: Synced
+    version: v1
+  - group: apps
+    kind: Deployment
+    name: ping-pong
+    namespace: exercises
+    status: Synced
+    version: v1
+  - group: apps
+    kind: StatefulSet
+    name: postgres
+    namespace: exercises
+    status: Synced
+    version: v1
+  - group: networking.k8s.io
+    kind: Ingress
+    name: log-output
+    namespace: exercises
+    status: Synced
+    version: v1
+  sourceHydrator: {}
+  sourceType: Directory
+  summary:
+    externalURLs:
+    - http://172.18.0.2/log
+    - http://172.18.0.2/pingpong
+    images:
+    - log-output:2.5
+    - ping-pong:4.1
+    - postgres:16-alpine
+  sync:
+    comparedTo:
+      destination:
+        namespace: exercises
+        server: https://kubernetes.default.svc
+      source:
+        path: gitops/exercises
+        repoURL: https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git
+        targetRevision: main
+    revision: bc822110b618ca3e829ef12cb6269a0c6b71b416
+    status: Synced

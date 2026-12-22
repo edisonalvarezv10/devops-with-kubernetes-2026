@@ -65,3 +65,5 @@ Course laboratory and Kubernetes manifests. Implementations and integration test
 - [4.5 — Persisted Done field and PUT update](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/4.5/todo-app) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51193384936)
 
 - [2.10 — Todo validation and Grafana/Loki logging](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/2.10/monitoring) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51194236914)
+
+- [4.7 and 4.8 — Argo CD GitOps](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/4.8/gitops) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51197109368)
