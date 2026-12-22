@@ -1,0 +1,61 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dummysite-controller
+  namespace: exercises
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dummysite-controller
+  namespace: exercises
+rules:
+  - apiGroups: [dwk.example]
+    resources: [dummysites]
+    verbs: [get,list,watch]
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get,list,create,update,patch]
+  - apiGroups: [""]
+    resources: [services]
+    verbs: [get,list,create,update,patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dummysite-controller
+  namespace: exercises
+subjects:
+  - kind: ServiceAccount
+    name: dummysite-controller
+    namespace: exercises
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dummysite-controller
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dummysite-controller
+  namespace: exercises
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: dummysite-controller
+  template:
+    metadata:
+      labels:
+        app: dummysite-controller
+    spec:
+      serviceAccountName: dummysite-controller
+      containers:
+        - name: controller
+          image: dummysite-controller:5.1
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace

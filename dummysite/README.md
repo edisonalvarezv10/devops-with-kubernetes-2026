@@ -1,0 +1,2 @@
+# DummySite controller
+Install namespace exercises, apply crd.yaml, build/import the controller image, apply manifests, then apply example.yaml. The controller polls namespaced DummySite objects and creates an owned Deployment and Service with an init container to download the requested page into a shared volume. Use trusted URLs only; it is a lab controller, not a hardened public URL fetcher. Resources are garbage-collected with the owning object.
