@@ -1,0 +1,760 @@
+name: Building blocks exercises 2.5-2.10
+on: workflow_dispatch
+permissions:
+  contents: write
+concurrency:
+  group: course-releases
+  cancel-in-progress: false
+jobs:
+  labs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install k3d and start ephemeral cluster
+        run: |
+          curl -fsSL https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64 -o /tmp/k3d
+          sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
+          mkdir -p /tmp/dwk-share /tmp/dwk-todo
+          chmod 0777 /tmp/dwk-share /tmp/dwk-todo
+          k3d cluster create dwk -a 2 --wait -p "8081:80@loadbalancer" --volume /tmp/dwk-share:/mnt/dwk-shared@all --volume /tmp/dwk-todo:/mnt/dwk-todo@all
+      - name: Test and release each exercise
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          release() {
+            tag="$1"; app="$2"; label="$3"
+            if gh release view "$tag" >/dev/null 2>&1; then echo "Release $tag already exists; stopping to avoid overwriting it"; exit 1; fi
+            printf '\n- [%s — %s](https://github.com/%s/tree/%s/%s) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$tag" "$label" "$GITHUB_REPOSITORY" "$tag" "$app" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
+            git add -A
+            git commit -m "Exercise $tag: $label"
+            git push origin HEAD:main
+            gh release create "$tag" --target "$(git rev-parse HEAD)" --title "$tag" --notes "$label; Kubernetes verification: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          }
+          import_image() { docker build -t "$1" "$2"; k3d image import "$1" -c dwk; }
+          rollout() { kubectl rollout status "deployment/$1" --timeout=180s; }
+          fetch() { curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "$1"; }
+          # Restore released 2.4 applications
+          kubectl apply -f log-output/namespace.yaml -f todo-app/namespace.yaml
+          import_image ping-pong:2.1 ping-pong
+          import_image log-output:2.1 log-output
+          import_image todo-app:2.2 todo-app
+          import_image todo-backend:2.2 todo-backend
+          kubectl apply -f ping-pong/manifests -f log-output/manifests -f todo-app/manifests -f todo-backend/manifests
+          kubectl -n exercises rollout status deploy/ping-pong --timeout=180s
+          kubectl -n exercises rollout status deploy/log-output --timeout=180s
+          kubectl -n project rollout status deploy/todo-app --timeout=180s
+          kubectl -n project rollout status deploy/todo-backend --timeout=180s
+          # 2.5
+          mkdir -p "$(dirname 'log-output/manifests/configmap.yaml')"
+          cat > 'log-output/manifests/configmap.yaml' <<'FILE_EOF'
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: log-output-config
+            namespace: exercises
+          data:
+            information.txt: this text is from file
+            MESSAGE: hello world
+          FILE_EOF
+          mkdir -p "$(dirname 'log-output/reader.js')"
+          cat > 'log-output/reader.js' <<'FILE_EOF'
+          const http=require('node:http');const fs=require('node:fs');
+          http.createServer(async(req,res)=>{
+           if(req.method!=='GET'||!['/','/log'].includes(req.url)){res.writeHead(404);return res.end('Not found');}
+           try{const status=fs.readFileSync('/data/status.txt','utf8');const p=await fetch(process.env.PING_URL||'http://ping-pong:8080/pongs',{signal:AbortSignal.timeout(5000)});if(!p.ok)throw Error('Ping service unavailable');res.end('file content: '+fs.readFileSync('/config/information.txt','utf8')+'\nenv variable: MESSAGE='+process.env.MESSAGE+'\n'+status+'. Ping / Pongs: '+await p.text());}catch(e){console.error(e);res.writeHead(503);res.end('Waiting for services');}
+          }).listen(Number(process.env.PORT||8080),'0.0.0.0');
+          FILE_EOF
+          mkdir -p "$(dirname 'log-output/manifests/deployment.yaml')"
+          cat > 'log-output/manifests/deployment.yaml' <<'FILE_EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            namespace: exercises
+            name: log-output
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: log-output
+            template:
+              metadata:
+                labels:
+                  app: log-output
+              spec:
+                securityContext:
+                  fsGroup: 1000
+                volumes:
+                  - name: data
+                    emptyDir: {}
+                  - name: config
+                    configMap:
+                      name: log-output-config
+                      items:
+                        - key: information.txt
+                          path: information.txt
+                containers:
+                  - name: writer
+                    image: log-output:2.5
+                    imagePullPolicy: IfNotPresent
+                    command: ["node", "writer.js"]
+                    volumeMounts:
+                      - name: data
+                        mountPath: /data
+                  - name: reader
+                    image: log-output:2.5
+                    imagePullPolicy: IfNotPresent
+                    command: ["node", "reader.js"]
+                    env:
+                      - name: MESSAGE
+                        valueFrom:
+                          configMapKeyRef:
+                            name: log-output-config
+                            key: MESSAGE
+                    ports:
+                      - containerPort: 8080
+                    readinessProbe:
+                      tcpSocket:
+                        port: 8080
+                      periodSeconds: 2
+                    volumeMounts:
+                      - name: data
+                        mountPath: /data
+                        readOnly: true
+                      - name: config
+                        mountPath: /config
+                        readOnly: true
+          FILE_EOF
+          import_image log-output:2.5 log-output
+          kubectl apply -f log-output/manifests
+          kubectl -n exercises rollout status deploy/log-output --timeout=180s
+          kubectl -n exercises exec deploy/log-output -c reader -- node -e 'async function run(){for(let i=0;i<30;i++){try{const t=await(await fetch("http://127.0.0.1:8080/log")).text();if(t.includes("file content:")){console.log(t);return;}}catch{}await new Promise(r=>setTimeout(r,1000));}throw Error("ConfigMap output unavailable");}run().catch(e=>{console.error(e);process.exitCode=1})' | tee /tmp/log
+          grep -F 'file content: this text is from file' /tmp/log
+          grep -F 'env variable: MESSAGE=hello world' /tmp/log
+          release 2.5 log-output 'Mounted ConfigMap and environment variable'
+          # 2.6
+          mkdir -p "$(dirname 'todo-app/manifests/configmap.yaml')"
+          cat > 'todo-app/manifests/configmap.yaml' <<'FILE_EOF'
+          apiVersion: v1
+          kind: ConfigMap
+          metadata:
+            name: todo-config
+            namespace: project
+          data:
+            PORT: "8080"
+            IMAGE_URL: https://picsum.photos/1200
+            CACHE_FILE: /cache/image.jpg
+            CACHE_TTL_MS: "600000"
+          FILE_EOF
+          mkdir -p "$(dirname 'todo-app/index.js')"
+          cat > 'todo-app/index.js' <<'FILE_EOF'
+          const http = require('node:http');
+          const fs = require('node:fs/promises');
+          const port = Number(process.env.PORT);
+          const cache = process.env.CACHE_FILE;
+          const ttl = Number(process.env.CACHE_TTL_MS);
+          let pending;
+          const refresh = async () => {
+            const response = await fetch(process.env.IMAGE_URL, {signal: AbortSignal.timeout(30000)});
+            if (!response.ok) throw new Error('Image request failed: ' + response.status);
+            const bytes = Buffer.from(await response.arrayBuffer());
+            await fs.writeFile(cache + '.tmp', bytes); await fs.rename(cache + '.tmp', cache); return bytes;
+          };
+          async function image() {
+            try { const stat = await fs.stat(cache); if (Date.now() - stat.mtimeMs < ttl) return fs.readFile(cache); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+            if (!pending) pending = refresh().finally(() => { pending = undefined; });
+            try { return await pending; } catch (e) { try { return await fs.readFile(cache); } catch { throw e; } }
+          }
+          const page = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Todo app</title><body><h1>Todo app</h1><img src="/image" alt="Daily inspiration" width="480"><form id="todoForm"><label>New todo <input name="todo" maxlength="140" required></label><button type="submit">Send</button></form><ul id="todos"></ul><script>const form=document.getElementById("todoForm"),list=document.getElementById("todos");async function load(){const r=await fetch("/todos");const tasks=await r.json();list.replaceChildren(...tasks.map(t=>{const li=document.createElement("li");li.textContent=t.text;return li;}));}form.addEventListener("submit",async e=>{e.preventDefault();const r=await fetch("/todos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:form.elements.todo.value})});if(r.ok){form.reset();await load();}else{alert("Could not create todo");}});load().catch(console.error);</script></body></html>';
+          http.createServer(async (req,res) => {
+            try {
+              if (req.method === 'GET' && req.url === '/') { res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}); return res.end(page); }
+              if (req.method === 'GET' && req.url === '/image') { const bytes = await image(); res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'no-cache'}); return res.end(bytes); }
+              res.writeHead(404); res.end('Not found');
+            } catch (e) { console.error(e); res.writeHead(503); res.end('Image unavailable'); }
+          }).listen(port,'0.0.0.0',()=>console.log('Server started in port '+port));
+          FILE_EOF
+          mkdir -p "$(dirname 'todo-app/manifests/deployment.yaml')"
+          cat > 'todo-app/manifests/deployment.yaml' <<'FILE_EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            namespace: project
+            name: todo-app
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: todo-app
+            template:
+              metadata:
+                labels:
+                  app: todo-app
+              spec:
+                securityContext:
+                  fsGroup: 1000
+                volumes:
+                  - name: persistent
+                    persistentVolumeClaim:
+                      claimName: todo-cache
+                containers:
+                  - name: todo-app
+                    image: todo-app:2.6
+                    imagePullPolicy: IfNotPresent
+                    envFrom:
+                      - configMapRef:
+                          name: todo-config
+                    ports:
+                      - containerPort: 8080
+                    readinessProbe:
+                      tcpSocket:
+                        port: 8080
+                      periodSeconds: 2
+                    volumeMounts:
+                      - name: persistent
+                        mountPath: /cache
+          FILE_EOF
+          mkdir -p "$(dirname 'todo-backend/index.js')"
+          cat > 'todo-backend/index.js' <<'FILE_EOF'
+          const http=require('node:http');let tasks=[{id:1,text:'Learn Kubernetes'},{id:2,text:'Deploy the todo application'}];let next=3;
+          const send=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
+          http.createServer(async(req,res)=>{try{if(req.url!=='/todos')return send(res,404,{error:'Not found'});if(req.method==='GET')return send(res,200,tasks);if(req.method!=='POST')return send(res,405,{error:'Method not allowed'});let data='';for await(const part of req){data+=part;if(data.length>65536)return send(res,413,{error:'Body too large'});}const {text}=JSON.parse(data);if(typeof text!=='string'||!text.trim())return send(res,400,{error:'Text required'});const todo={id:next++,text:text.trim()};tasks.push(todo);send(res,201,todo);}catch(e){send(res,400,{error:'Invalid request'});}}).listen(Number(process.env.PORT),'0.0.0.0');
+          FILE_EOF
+          mkdir -p "$(dirname 'todo-backend/manifests/deployment.yaml')"
+          cat > 'todo-backend/manifests/deployment.yaml' <<'FILE_EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            namespace: project
+            name: todo-backend
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: todo-backend
+            template:
+              metadata:
+                labels:
+                  app: todo-backend
+              spec:
+                containers:
+                  - name: todo-backend
+                    image: todo-backend:2.6
+                    imagePullPolicy: IfNotPresent
+                    envFrom:
+                      - configMapRef:
+                          name: todo-config
+                    ports:
+                      - containerPort: 8080
+                    readinessProbe:
+                      tcpSocket:
+                        port: 8080
+                      periodSeconds: 2
+          FILE_EOF
+          import_image todo-app:2.6 todo-app
+          import_image todo-backend:2.6 todo-backend
+          kubectl apply -f todo-app/manifests -f todo-backend/manifests
+          kubectl -n project rollout status deploy/todo-app --timeout=180s
+          kubectl -n project rollout status deploy/todo-backend --timeout=180s
+          kubectl -n project exec deploy/todo-app -- printenv IMAGE_URL | grep -F 'https://picsum.photos/1200'
+          fetch http://127.0.0.1:8081/ | grep -F todoForm
+          fetch http://127.0.0.1:8081/todos | jq -e 'length >=2'
+          release 2.6 todo-app 'Environment based project configuration'
+          # 2.7
+          mkdir -p "$(dirname 'ping-pong/database/postgres.yaml')"
+          cat > 'ping-pong/database/postgres.yaml' <<'FILE_EOF'
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: postgres
+            namespace: exercises
+          spec:
+            clusterIP: None
+            selector:
+              app: postgres
+            ports:
+              - port: 5432
+                name: postgres
+          ---
+          apiVersion: apps/v1
+          kind: StatefulSet
+          metadata:
+            name: postgres
+            namespace: exercises
+          spec:
+            serviceName: postgres
+            replicas: 1
+            selector:
+              matchLabels:
+                app: postgres
+            template:
+              metadata:
+                labels:
+                  app: postgres
+              spec:
+                containers:
+                  - name: postgres
+                    image: postgres:16-alpine
+                    envFrom:
+                      - secretRef:
+                          name: postgres-auth
+                    env:
+                      - name: PGDATA
+                        value: /var/lib/postgresql/data/pgdata
+                    ports:
+                      - containerPort: 5432
+                    readinessProbe:
+                      exec:
+                        command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"]
+                      periodSeconds: 3
+                    volumeMounts:
+                      - name: data
+                        mountPath: /var/lib/postgresql/data
+            volumeClaimTemplates:
+              - metadata:
+                  name: data
+                spec:
+                  accessModes: [ReadWriteOnce]
+                  storageClassName: local-path
+                  resources:
+                    requests:
+                      storage: 1Gi
+          FILE_EOF
+          mkdir -p "$(dirname 'ping-pong/database/README.md')"
+          cat > 'ping-pong/database/README.md' <<'FILE_EOF'
+          # Database deployment
+          Create the exercises namespace first. Run `kubectl -n exercises create secret generic postgres-auth --from-literal=POSTGRES_USER=app --from-literal=POSTGRES_DB=app --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)"` once. Apply postgres.yaml and wait for the StatefulSet to be ready before applying app manifests. No credentials are committed.
+          FILE_EOF
+          kubectl -n exercises create secret generic postgres-auth --from-literal=POSTGRES_USER=app --from-literal=POSTGRES_DB=app --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          kubectl apply -f ping-pong/database/postgres.yaml
+          kubectl -n exercises rollout status statefulset/postgres --timeout=240s
+          mkdir -p "$(dirname 'ping-pong/index.js')"
+          cat > 'ping-pong/index.js' <<'FILE_EOF'
+          const http=require('node:http');const {Pool}=require('pg');const pool=new Pool();
+          async function start(){await pool.query('CREATE TABLE IF NOT EXISTS counter (id integer PRIMARY KEY, count integer NOT NULL)');await pool.query('INSERT INTO counter(id,count) VALUES(1,0) ON CONFLICT DO NOTHING');http.createServer(async(req,res)=>{try{if(req.method==='GET'&&req.url==='/pingpong'){const r=await pool.query('UPDATE counter SET count=count+1 WHERE id=1 RETURNING count-1 AS previous');return res.end('pong '+r.rows[0].previous);}if(req.method==='GET'&&req.url==='/pongs'){const r=await pool.query('SELECT count FROM counter WHERE id=1');return res.end(String(r.rows[0].count));}res.writeHead(404);res.end('Not found');}catch(e){console.error(e);res.writeHead(503);res.end('Database unavailable');}}).listen(Number(process.env.PORT),'0.0.0.0');}
+          start().catch(e=>{console.error(e);process.exit(1);});
+          FILE_EOF
+          mkdir -p "$(dirname 'ping-pong/package.json')"
+          cat > 'ping-pong/package.json' <<'FILE_EOF'
+          {
+            "name": "kubernetes-app",
+            "private": true,
+            "version": "1.0.0",
+            "dependencies": {
+              "pg": "8.16.3"
+            }
+          }
+          FILE_EOF
+          mkdir -p "$(dirname 'ping-pong/Dockerfile')"
+          cat > 'ping-pong/Dockerfile' <<'FILE_EOF'
+          FROM node:22-alpine
+          WORKDIR /app
+          COPY package*.json ./
+          RUN npm ci --omit=dev
+          COPY index.js .
+          USER node
+          CMD ["node", "index.js"]
+          FILE_EOF
+          mkdir -p "$(dirname 'ping-pong/manifests/deployment.yaml')"
+          cat > 'ping-pong/manifests/deployment.yaml' <<'FILE_EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            namespace: exercises
+            name: ping-pong
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: ping-pong
+            template:
+              metadata:
+                labels:
+                  app: ping-pong
+              spec:
+                containers:
+                  - name: ping-pong
+                    image: ping-pong:2.7
+                    imagePullPolicy: IfNotPresent
+                    env:
+                      - name: PORT
+                        value: "8080"
+                      - name: PGHOST
+                        value: postgres
+                      - name: PGPORT
+                        value: "5432"
+                      - name: PGUSER
+                        valueFrom:
+                          secretKeyRef:
+                            name: postgres-auth
+                            key: POSTGRES_USER
+                      - name: PGPASSWORD
+                        valueFrom:
+                          secretKeyRef:
+                            name: postgres-auth
+                            key: POSTGRES_PASSWORD
+                      - name: PGDATABASE
+                        valueFrom:
+                          secretKeyRef:
+                            name: postgres-auth
+                            key: POSTGRES_DB
+                    ports:
+                      - containerPort: 8080
+                    readinessProbe:
+                      tcpSocket:
+                        port: 8080
+                      periodSeconds: 2
+          FILE_EOF
+          (cd ping-pong && npm install --package-lock-only --ignore-scripts)
+          import_image ping-pong:2.7 ping-pong
+          kubectl apply -f ping-pong/manifests
+          kubectl -n exercises rollout status deploy/ping-pong --timeout=180s
+          kubectl -n exercises exec deploy/ping-pong -- node -e 'fetch("http://127.0.0.1:8080/pingpong").then(r=>r.text()).then(console.log)' | grep -F 'pong 0'
+          kubectl -n exercises exec deploy/ping-pong -- node -e 'fetch("http://127.0.0.1:8080/pingpong").then(r=>r.text()).then(console.log)' | grep -F 'pong 1'
+          kubectl -n exercises rollout restart deploy/ping-pong
+          kubectl -n exercises rollout status deploy/ping-pong --timeout=180s
+          kubectl -n exercises exec deploy/ping-pong -- node -e 'fetch("http://127.0.0.1:8080/pingpong").then(r=>r.text()).then(console.log)' | grep -F 'pong 2'
+          fetch http://127.0.0.1:8081/log | grep -F 'Ping / Pongs: 3'
+          release 2.7 ping-pong 'PostgreSQL StatefulSet and persisted counter'
+          # 2.8
+          mkdir -p "$(dirname 'todo-backend/database/postgres.yaml')"
+          cat > 'todo-backend/database/postgres.yaml' <<'FILE_EOF'
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: postgres
+            namespace: project
+          spec:
+            clusterIP: None
+            selector:
+              app: postgres
+            ports:
+              - port: 5432
+                name: postgres
+          ---
+          apiVersion: apps/v1
+          kind: StatefulSet
+          metadata:
+            name: postgres
+            namespace: project
+          spec:
+            serviceName: postgres
+            replicas: 1
+            selector:
+              matchLabels:
+                app: postgres
+            template:
+              metadata:
+                labels:
+                  app: postgres
+              spec:
+                containers:
+                  - name: postgres
+                    image: postgres:16-alpine
+                    envFrom:
+                      - secretRef:
+                          name: postgres-auth
+                    env:
+                      - name: PGDATA
+                        value: /var/lib/postgresql/data/pgdata
+                    ports:
+                      - containerPort: 5432
+                    readinessProbe:
+                      exec:
+                        command: ["sh", "-c", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"]
+                      periodSeconds: 3
+                    volumeMounts:
+                      - name: data
+                        mountPath: /var/lib/postgresql/data
+            volumeClaimTemplates:
+              - metadata:
+                  name: data
+                spec:
+                  accessModes: [ReadWriteOnce]
+                  storageClassName: local-path
+                  resources:
+                    requests:
+                      storage: 1Gi
+          FILE_EOF
+          mkdir -p "$(dirname 'todo-backend/database/README.md')"
+          cat > 'todo-backend/database/README.md' <<'FILE_EOF'
+          # Database deployment
+          Create project namespace first. Run `kubectl -n project create secret generic postgres-auth --from-literal=POSTGRES_USER=app --from-literal=POSTGRES_DB=app --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)"` once. Apply postgres.yaml and wait for the StatefulSet to be ready before backend deployment.
+          FILE_EOF
+          kubectl -n project create secret generic postgres-auth --from-literal=POSTGRES_USER=app --from-literal=POSTGRES_DB=app --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          kubectl apply -f todo-backend/database/postgres.yaml
+          kubectl -n project rollout status statefulset/postgres --timeout=240s
+          mkdir -p "$(dirname 'todo-backend/index.js')"
+          cat > 'todo-backend/index.js' <<'FILE_EOF'
+          const http=require('node:http');const {Pool}=require('pg');const pool=new Pool();
+          const send=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
+          async function start(){await pool.query('CREATE TABLE IF NOT EXISTS todos(id SERIAL PRIMARY KEY,text TEXT NOT NULL)');http.createServer(async(req,res)=>{try{if(req.url!=='/todos')return send(res,404,{error:'Not found'});if(req.method==='GET'){const r=await pool.query('SELECT id,text FROM todos ORDER BY id');return send(res,200,r.rows);}if(req.method!=='POST')return send(res,405,{error:'Method not allowed'});let body='';for await(const chunk of req){body+=chunk;if(body.length>65536)return send(res,413,{error:'Body too large'});}const {text}=JSON.parse(body);if(typeof text!=='string'||!text.trim())return send(res,400,{error:'Text required'});const r=await pool.query('INSERT INTO todos(text) VALUES($1) RETURNING id,text',[text.trim()]);send(res,201,r.rows[0]);}catch(e){console.error(e);send(res,400,{error:'Request failed'});}}).listen(Number(process.env.PORT),'0.0.0.0');}
+          start().catch(e=>{console.error(e);process.exit(1);});
+          FILE_EOF
+          mkdir -p "$(dirname 'todo-backend/package.json')"
+          cat > 'todo-backend/package.json' <<'FILE_EOF'
+          {
+            "name": "kubernetes-app",
+            "private": true,
+            "version": "1.0.0",
+            "dependencies": {
+              "pg": "8.16.3"
+            }
+          }
+          FILE_EOF
+          mkdir -p "$(dirname 'todo-backend/Dockerfile')"
+          cat > 'todo-backend/Dockerfile' <<'FILE_EOF'
+          FROM node:22-alpine
+          WORKDIR /app
+          COPY package*.json ./
+          RUN npm ci --omit=dev
+          COPY index.js .
+          USER node
+          CMD ["node", "index.js"]
+          FILE_EOF
+          mkdir -p "$(dirname 'todo-backend/manifests/deployment.yaml')"
+          cat > 'todo-backend/manifests/deployment.yaml' <<'FILE_EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            namespace: project
+            name: todo-backend
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: todo-backend
+            template:
+              metadata:
+                labels:
+                  app: todo-backend
+              spec:
+                containers:
+                  - name: todo-backend
+                    image: todo-backend:2.8
+                    imagePullPolicy: IfNotPresent
+                    env:
+                      - name: PORT
+                        value: "8080"
+                      - name: PGHOST
+                        value: postgres
+                      - name: PGPORT
+                        value: "5432"
+                      - name: PGUSER
+                        valueFrom:
+                          secretKeyRef:
+                            name: postgres-auth
+                            key: POSTGRES_USER
+                      - name: PGPASSWORD
+                        valueFrom:
+                          secretKeyRef:
+                            name: postgres-auth
+                            key: POSTGRES_PASSWORD
+                      - name: PGDATABASE
+                        valueFrom:
+                          secretKeyRef:
+                            name: postgres-auth
+                            key: POSTGRES_DB
+                    ports:
+                      - containerPort: 8080
+                    readinessProbe:
+                      tcpSocket:
+                        port: 8080
+                      periodSeconds: 2
+          FILE_EOF
+          (cd todo-backend && npm install --package-lock-only --ignore-scripts)
+          import_image todo-backend:2.8 todo-backend
+          kubectl apply -f todo-backend/manifests
+          kubectl -n project rollout status deploy/todo-backend --timeout=180s
+          curl -fsS -X POST http://127.0.0.1:8081/todos -H 'Content-Type: application/json' -d '{"text":"Persist this todo"}' | jq -e '.text=="Persist this todo"'
+          kubectl -n project rollout restart deploy/todo-backend
+          kubectl -n project rollout status deploy/todo-backend --timeout=180s
+          fetch http://127.0.0.1:8081/todos | jq -e 'any(.[];.text=="Persist this todo")'
+          release 2.8 todo-backend 'Persistent todo database'
+          # 2.9
+          mkdir -p "$(dirname 'wikipedia-job/index.js')"
+          cat > 'wikipedia-job/index.js' <<'FILE_EOF'
+          async function main(){const r=await fetch(process.env.WIKIPEDIA_URL,{redirect:'manual',headers:{'User-Agent':'DevOpsWithKubernetesCourse/1.0 educational project'},signal:AbortSignal.timeout(30000)});const location=r.headers.get('location');if(!location)throw Error('No Wikipedia redirect: '+r.status);const url=new URL(location,process.env.WIKIPEDIA_URL).href;const todo='Read '+url;const response=await fetch(process.env.TODO_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:todo}),signal:AbortSignal.timeout(15000)});if(!response.ok)throw Error('Todo POST failed '+response.status);console.log(await response.text());}
+          main().catch(e=>{console.error(e);process.exit(1);});
+          FILE_EOF
+          mkdir -p "$(dirname 'wikipedia-job/Dockerfile')"
+          cat > 'wikipedia-job/Dockerfile' <<'FILE_EOF'
+          FROM node:22-alpine
+          WORKDIR /app
+          COPY index.js .
+          USER node
+          CMD ["node", "index.js"]
+          FILE_EOF
+          mkdir -p "$(dirname 'wikipedia-job/manifests/cronjob.yaml')"
+          cat > 'wikipedia-job/manifests/cronjob.yaml' <<'FILE_EOF'
+          apiVersion: batch/v1
+          kind: CronJob
+          metadata:
+            name: wikipedia-todo
+            namespace: project
+          spec:
+            schedule: "0 * * * *"
+            concurrencyPolicy: Forbid
+            jobTemplate:
+              spec:
+                backoffLimit: 2
+                template:
+                  spec:
+                    restartPolicy: Never
+                    containers:
+                      - name: wikipedia-todo
+                        image: wikipedia-todo:2.9
+                        imagePullPolicy: IfNotPresent
+                        env:
+                          - name: WIKIPEDIA_URL
+                            value: https://en.wikipedia.org/wiki/Special:Random
+                          - name: TODO_URL
+                            value: http://todo-backend:8080/todos
+          FILE_EOF
+          import_image wikipedia-todo:2.9 wikipedia-job
+          kubectl apply -f wikipedia-job/manifests
+          kubectl -n project create job --from=cronjob/wikipedia-todo wiki-verification
+          kubectl -n project wait --for=condition=complete job/wiki-verification --timeout=180s
+          kubectl -n project logs job/wiki-verification
+          fetch http://127.0.0.1:8081/todos | jq -e 'any(.[];.text|startswith("Read https://en.wikipedia.org/wiki/"))'
+          release 2.9 wikipedia-job 'Hourly Wikipedia todo CronJob'
+          # 2.10
+          mkdir -p "$(dirname 'todo-backend/index.js')"
+          cat > 'todo-backend/index.js' <<'FILE_EOF'
+          const http=require('node:http');const {Pool}=require('pg');const pool=new Pool();
+          const send=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
+          async function start(){await pool.query('CREATE TABLE IF NOT EXISTS todos(id SERIAL PRIMARY KEY,text TEXT NOT NULL)');http.createServer(async(req,res)=>{try{if(req.url!=='/todos')return send(res,404,{error:'Not found'});if(req.method==='GET'){const r=await pool.query('SELECT id,text FROM todos ORDER BY id');return send(res,200,r.rows);}if(req.method!=='POST')return send(res,405,{error:'Method not allowed'});let body='';for await(const chunk of req){body+=chunk;if(body.length>65536)return send(res,413,{error:'Body too large'});}const {text}=JSON.parse(body);if(typeof text!=='string'||!text.trim()){console.log(JSON.stringify({event:'todo_request',accepted:false,reason:'Text required',text}));return send(res,400,{error:'Text required'});}if([...text].length>140){console.log(JSON.stringify({event:'todo_request',accepted:false,reason:'Maximum 140 characters',text}));return send(res,400,{error:'Maximum 140 characters'});}console.log(JSON.stringify({event:'todo_request',accepted:true,text}));const r=await pool.query('INSERT INTO todos(text) VALUES($1) RETURNING id,text',[text.trim()]);send(res,201,r.rows[0]);}catch(e){console.error(e);send(res,400,{error:'Request failed'});}}).listen(Number(process.env.PORT),'0.0.0.0');}
+          start().catch(e=>{console.error(e);process.exit(1);});
+          FILE_EOF
+          mkdir -p "$(dirname 'todo-backend/manifests/deployment.yaml')"
+          cat > 'todo-backend/manifests/deployment.yaml' <<'FILE_EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            namespace: project
+            name: todo-backend
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: todo-backend
+            template:
+              metadata:
+                labels:
+                  app: todo-backend
+              spec:
+                containers:
+                  - name: todo-backend
+                    image: todo-backend:2.10
+                    imagePullPolicy: IfNotPresent
+                    env:
+                      - name: PORT
+                        value: "8080"
+                      - name: PGHOST
+                        value: postgres
+                      - name: PGPORT
+                        value: "5432"
+                      - name: PGUSER
+                        valueFrom:
+                          secretKeyRef:
+                            name: postgres-auth
+                            key: POSTGRES_USER
+                      - name: PGPASSWORD
+                        valueFrom:
+                          secretKeyRef:
+                            name: postgres-auth
+                            key: POSTGRES_PASSWORD
+                      - name: PGDATABASE
+                        valueFrom:
+                          secretKeyRef:
+                            name: postgres-auth
+                            key: POSTGRES_DB
+                    ports:
+                      - containerPort: 8080
+                    readinessProbe:
+                      tcpSocket:
+                        port: 8080
+                      periodSeconds: 2
+          FILE_EOF
+          mkdir -p "$(dirname 'monitoring/loki-values.yaml')"
+          cat > 'monitoring/loki-values.yaml' <<'FILE_EOF'
+          deploymentMode: SingleBinary
+          singleBinary:
+            replicas: 1
+          backend:
+            replicas: 0
+          read:
+            replicas: 0
+          write:
+            replicas: 0
+          loki:
+            commonConfig:
+              replication_factor: 1
+            storage:
+              type: filesystem
+            useTestSchema: true
+          chunksCache:
+            enabled: false
+          resultsCache:
+            enabled: false
+          FILE_EOF
+          mkdir -p "$(dirname 'monitoring/k8smon-values.yaml')"
+          cat > 'monitoring/k8smon-values.yaml' <<'FILE_EOF'
+          cluster:
+            name: dwk
+          destinations:
+            localLoki:
+              type: loki
+              url: http://loki-gateway.monitoring.svc.cluster.local/loki/api/v1/push
+              tenantId: "1"
+          podLogsViaLoki:
+            enabled: true
+            collector: alloy-singleton
+          collectors:
+            alloy-singleton:
+              presets: [filesystem-log-reader]
+          selfReporting:
+            enabled: false
+          FILE_EOF
+          mkdir -p "$(dirname 'monitoring/grafana-values.yaml')"
+          cat > 'monitoring/grafana-values.yaml' <<'FILE_EOF'
+          datasources:
+            datasources.yaml:
+              apiVersion: 1
+              datasources:
+                - name: Loki
+                  type: loki
+                  access: proxy
+                  isDefault: true
+                  url: http://loki-gateway.monitoring.svc.cluster.local
+                  jsonData:
+                    httpHeaderName1: X-Scope-OrgID
+                  secureJsonData:
+                    httpHeaderValue1: "1"
+          FILE_EOF
+          mkdir -p "$(dirname 'monitoring/README.md')"
+          cat > 'monitoring/README.md' <<'FILE_EOF'
+          # Monitoring
+          Install Grafana repositories and the Loki, k8s-monitoring, and Grafana Helm charts in the monitoring namespace using the included values. See workflow for commands. Port-forward svc/grafana 3000:80 to open Explore and query Loki with {namespace="project"} |= "todo_request". Grafana generates a password in its Kubernetes Secret; do not commit it.
+          FILE_EOF
+          helm repo add grafana https://grafana.github.io/helm-charts
+          helm repo update
+          helm upgrade --install loki grafana/loki --namespace monitoring --create-namespace -f monitoring/loki-values.yaml --wait --timeout 5m
+          helm upgrade --install k8smon grafana/k8s-monitoring --namespace monitoring -f monitoring/k8smon-values.yaml --wait --timeout 5m
+          helm upgrade --install grafana grafana/grafana --namespace monitoring -f monitoring/grafana-values.yaml --wait --timeout 5m
+          import_image todo-backend:2.10 todo-backend
+          kubectl apply -f todo-backend/manifests
+          kubectl -n project rollout status deploy/todo-backend --timeout=180s
+          long=$(printf 'x%.0s' $(seq 1 141))
+          code=$(curl -s -o /tmp/rejected.json -w '%{http_code}' -X POST http://127.0.0.1:8081/todos -H 'Content-Type: application/json' -d "$(jq -n --arg text "$long" '{text:$text}')")
+          [ "$code" = 400 ]
+          kubectl -n project logs deployment/todo-backend | grep -F 'Maximum 140 characters'
+          kubectl -n monitoring port-forward svc/loki-gateway 3100:80 > /tmp/loki-forward.log 2>&1 &
+          for i in $(seq 1 60); do curl -fsSG -H 'X-Scope-OrgID: 1' --data-urlencode 'query={namespace="project"} |= "Maximum 140 characters"' --data-urlencode 'limit=20' http://127.0.0.1:3100/loki/api/v1/query_range > /tmp/loki-logs.json && jq -e '.data.result|length>0' /tmp/loki-logs.json && break; [ "$i" -lt 60 ] || exit 1; sleep 2; done
+          release 2.10 todo-backend 'Request logging and Grafana/Loki observability'
+      - name: Clean up temporary cluster
+        if: always()
+        run: k3d cluster delete dwk
