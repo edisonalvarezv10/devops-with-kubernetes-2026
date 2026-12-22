@@ -7,3 +7,7 @@ GET /pingpong returns pong and an incrementing in-memory count.
     kubectl apply -f manifests
 
 Apply the log-output ingress with the shared routes, and request http://localhost:8081/pingpong .
+
+## Persistent counter (1.11)
+
+Deploy ping-pong:1.11 after applying storage/ping-data.yaml. The count survives restarts.

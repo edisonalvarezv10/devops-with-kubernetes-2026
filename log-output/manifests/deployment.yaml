@@ -17,16 +17,19 @@ spec:
       volumes:
         - name: data
           emptyDir: {}
+        - name: shared
+          persistentVolumeClaim:
+            claimName: ping-data
       containers:
         - name: writer
-          image: log-output:1.10
+          image: log-output:1.11
           imagePullPolicy: IfNotPresent
           command: ["node", "writer.js"]
           volumeMounts:
             - name: data
               mountPath: /data
         - name: reader
-          image: log-output:1.10
+          image: log-output:1.11
           imagePullPolicy: IfNotPresent
           command: ["node", "reader.js"]
           ports:
@@ -34,4 +37,7 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+              readOnly: true
+            - name: shared
+              mountPath: /shared
               readOnly: true

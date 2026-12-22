@@ -34,3 +34,7 @@ Apply both log-output and ping-pong manifests. Routes: /log for status, /pingpon
 ## Two containers (1.10)
 
 Build/import log-output:1.10, apply manifests. The writer and reader exchange status using an emptyDir volume.
+
+## Persistent count (1.11)
+
+Apply storage/ping-data.yaml first; see storage README. Build/import log-output:1.11 and ping-pong:1.11. The reader accesses the count file read-only.

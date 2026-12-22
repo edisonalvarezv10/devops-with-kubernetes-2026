@@ -12,12 +12,25 @@ spec:
       labels:
         app: ping-pong
     spec:
+      securityContext:
+        fsGroup: 1000
+      volumes:
+        - name: persistent
+          persistentVolumeClaim:
+            claimName: ping-data
       containers:
         - name: ping-pong
-          image: ping-pong:1.9
+          image: ping-pong:1.11
           imagePullPolicy: IfNotPresent
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+            periodSeconds: 2
           env:
             - name: PORT
               value: "8080"
           ports:
             - containerPort: 8080
+          volumeMounts:
+            - name: persistent
+              mountPath: /shared
