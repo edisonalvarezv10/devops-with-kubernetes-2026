@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
       - name: todo-backend
-        image: todo-backend:2.8
+        image: todo-backend:4.2
         imagePullPolicy: IfNotPresent
         env:
         - name: PORT
@@ -42,9 +42,11 @@ spec:
         ports:
         - containerPort: 8080
         readinessProbe:
-          tcpSocket:
+          httpGet:
+            path: /healthz
             port: 8080
-          periodSeconds: 2
+          periodSeconds: 3
+          timeoutSeconds: 4
         resources:
           requests:
             cpu: 50m

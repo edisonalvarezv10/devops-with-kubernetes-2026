@@ -1,0 +1,4 @@
+NAME                           READY   STATUS    RESTARTS     AGE
+postgres-0                     1/1     Running   0            89s
+todo-app-6fd8b7f799-jgcbn      1/1     Running   1 (3s ago)   49s
+todo-backend-6474cff64-rdk8w   1/1     Running   0            49s
