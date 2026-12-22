@@ -1,0 +1,394 @@
+name: Storage exercises 1.11-1.13 readiness
+on: workflow_dispatch
+permissions:
+  contents: write
+concurrency:
+  group: course-releases
+  cancel-in-progress: false
+jobs:
+  labs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install k3d and start ephemeral cluster
+        run: |
+          curl -fsSL https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64 -o /tmp/k3d
+          sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
+          mkdir -p /tmp/dwk-share /tmp/dwk-todo
+          chmod 0777 /tmp/dwk-share /tmp/dwk-todo
+          k3d cluster create dwk -a 2 --wait -p "8081:80@loadbalancer" --volume /tmp/dwk-share:/mnt/dwk-shared@all --volume /tmp/dwk-todo:/mnt/dwk-todo@all
+      - name: Test and release each exercise
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          release() {
+            tag="$1"; app="$2"; label="$3"
+            if gh release view "$tag" >/dev/null 2>&1; then echo "Release $tag already exists; stopping to avoid overwriting it"; exit 1; fi
+            printf '\n- [%s — %s](https://github.com/%s/tree/%s/%s) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$tag" "$label" "$GITHUB_REPOSITORY" "$tag" "$app" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
+            git add README.md log-output todo-app ping-pong; if [ -d storage ]; then git add storage; fi
+            git commit -m "Exercise $tag: $label"
+            git push origin HEAD:main
+            gh release create "$tag" --target "$(git rev-parse HEAD)" --title "$tag" --notes "$label; Kubernetes verification: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          }
+          import_image() { docker build -t "$1" "$2"; k3d image import "$1" -c dwk; }
+          rollout() { kubectl rollout status "deployment/$1" --timeout=180s; }
+          fetch() { curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "$1"; }
+          # Restore baseline
+          import_image todo-app:1.5 todo-app
+          kubectl apply -f todo-app/manifests
+          rollout todo-app
+          # 1.11
+          mkdir -p "$(dirname 'storage/ping-data.yaml')"
+          cat > 'storage/ping-data.yaml' <<'FILE_EOF'
+          apiVersion: v1
+          kind: PersistentVolume
+          metadata:
+            name: ping-data
+          spec:
+            storageClassName: ""
+            capacity:
+              storage: 1Gi
+            accessModes: [ReadWriteMany]
+            persistentVolumeReclaimPolicy: Retain
+            hostPath:
+              path: /mnt/dwk-shared
+              type: Directory
+          ---
+          apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata:
+            name: ping-data
+          spec:
+            storageClassName: ""
+            volumeName: ping-data
+            accessModes: [ReadWriteMany]
+            resources:
+              requests:
+                storage: 1Gi
+          FILE_EOF
+          mkdir -p "$(dirname 'storage/README.md')"
+          cat > 'storage/README.md' <<'FILE_EOF'
+          # Local storage
+          
+          For these lab-only hostPath volumes, use k3d with a dedicated directory mounted on all nodes, e.g. `--volume /tmp/dwk-share:/mnt/dwk-shared@all`. Use separate storage directories for application images. Apply the PV and PVC manifests before the workloads. HostPath is only appropriate for local development; use managed shared storage in production.
+          FILE_EOF
+          mkdir -p "$(dirname 'ping-pong/index.js')"
+          cat > 'ping-pong/index.js' <<'FILE_EOF'
+          const http = require('node:http');
+          const fs = require('node:fs');
+          const path = '/shared/count.txt';
+          let count = 0;
+          try { count = Number(fs.readFileSync(path,'utf8')); } catch (e) { if(e.code !== 'ENOENT') throw e; }
+          http.createServer((req,res) => {
+            if (req.method === 'GET' && req.url === '/pingpong') {
+              const current = count;
+              fs.writeFileSync(path + '.tmp', String(current + 1)); fs.renameSync(path + '.tmp', path); count++;
+              res.writeHead(200,{'Content-Type':'text/plain'}); res.end('pong ' + current);
+            } else { res.writeHead(404); res.end('Not found'); }
+          }).listen(Number(process.env.PORT || 8080),'0.0.0.0');
+          FILE_EOF
+          mkdir -p "$(dirname 'ping-pong/manifests/deployment.yaml')"
+          cat > 'ping-pong/manifests/deployment.yaml' <<'FILE_EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: ping-pong
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: ping-pong
+            template:
+              metadata:
+                labels:
+                  app: ping-pong
+              spec:
+                securityContext:
+                  fsGroup: 1000
+                volumes:
+                  - name: persistent
+                    persistentVolumeClaim:
+                      claimName: ping-data
+                containers:
+                  - name: ping-pong
+                    image: ping-pong:1.11
+                    imagePullPolicy: IfNotPresent
+                    readinessProbe:
+                      tcpSocket:
+                        port: 8080
+                      periodSeconds: 2
+                    env:
+                      - name: PORT
+                        value: "8080"
+                    ports:
+                      - containerPort: 8080
+                    volumeMounts:
+                      - name: persistent
+                        mountPath: /shared
+          FILE_EOF
+          mkdir -p "$(dirname 'log-output/reader.js')"
+          cat > 'log-output/reader.js' <<'FILE_EOF'
+          const http = require('node:http');
+          const fs = require('node:fs');
+          http.createServer((req,res) => {
+            if (req.method !== 'GET' || !['/','/log'].includes(req.url)) { res.writeHead(404); return res.end('Not found'); }
+            try { const line = fs.readFileSync('/data/status.txt','utf8'); res.writeHead(200,{'Content-Type':'text/plain'}); let count = '0'; try { count = fs.readFileSync('/shared/count.txt','utf8').trim(); } catch (e) { if(e.code !== 'ENOENT') throw e; } res.end(line + '. Ping / Pongs: ' + count); }
+            catch { res.writeHead(503); res.end('Waiting for writer'); }
+          }).listen(Number(process.env.PORT || 8080),'0.0.0.0');
+          FILE_EOF
+          mkdir -p "$(dirname 'log-output/manifests/deployment.yaml')"
+          cat > 'log-output/manifests/deployment.yaml' <<'FILE_EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: log-output
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: log-output
+            template:
+              metadata:
+                labels:
+                  app: log-output
+              spec:
+                securityContext:
+                  fsGroup: 1000
+                volumes:
+                  - name: data
+                    emptyDir: {}
+                  - name: shared
+                    persistentVolumeClaim:
+                      claimName: ping-data
+                containers:
+                  - name: writer
+                    image: log-output:1.11
+                    imagePullPolicy: IfNotPresent
+                    command: ["node", "writer.js"]
+                    volumeMounts:
+                      - name: data
+                        mountPath: /data
+                  - name: reader
+                    image: log-output:1.11
+                    imagePullPolicy: IfNotPresent
+                    command: ["node", "reader.js"]
+                    ports:
+                      - containerPort: 8080
+                    volumeMounts:
+                      - name: data
+                        mountPath: /data
+                        readOnly: true
+                      - name: shared
+                        mountPath: /shared
+                        readOnly: true
+          FILE_EOF
+          kubectl apply -f storage/ping-data.yaml
+          kubectl wait --for=jsonpath='{.status.phase}'=Bound pvc/ping-data --timeout=60s
+          import_image ping-pong:1.11 ping-pong
+          import_image log-output:1.11 log-output
+          kubectl apply -f ping-pong/manifests
+          kubectl apply -f log-output/manifests
+          rollout ping-pong
+          rollout log-output
+          kubectl get pvc,pv
+          kubectl logs deployment/ping-pong
+          request() { kubectl exec deployment/log-output -c reader -- node -e 'async function run(){for(let i=0;i<30;i++){try{const r=await fetch(process.argv[1]);if(!r.ok)throw Error(r.status);console.log(await r.text());return;}catch(e){if(i===29)throw e;await new Promise(r=>setTimeout(r,1000));}}}run().catch(e=>{console.error(e);process.exitCode=1})' "$1"; }
+          first=$(request http://ping-pong:8080/pingpong); echo "$first"
+          second=$(request http://ping-pong:8080/pingpong); echo "$second"
+          [[ "$first" =~ ^pong\ [0-9]+$ ]]
+          start=${first#pong }
+          [ "$second" = "pong $((start+1))" ]
+          request http://log-output:8080/log | grep -F "Ping / Pongs: $((start+2))"
+          kubectl rollout restart deployment/ping-pong
+          rollout ping-pong
+          third=$(request http://ping-pong:8080/pingpong); echo "$third"
+          [ "$third" = "pong $((start+2))" ]
+          request http://log-output:8080/log | grep -F "Ping / Pongs: $((start+3))"
+          printf '\n## Persistent count (1.11)\n\nApply storage/ping-data.yaml first; see storage README. Build/import log-output:1.11 and ping-pong:1.11. The reader accesses the count file read-only.\n' >> log-output/README.md
+          printf '\n## Persistent counter (1.11)\n\nDeploy ping-pong:1.11 after applying storage/ping-data.yaml. The count survives restarts.\n' >> ping-pong/README.md
+          release 1.11 log-output 'Shared persistent counter'
+          # 1.12
+          mkdir -p "$(dirname 'storage/todo-cache.yaml')"
+          cat > 'storage/todo-cache.yaml' <<'FILE_EOF'
+          apiVersion: v1
+          kind: PersistentVolume
+          metadata:
+            name: todo-cache
+          spec:
+            storageClassName: ""
+            capacity:
+              storage: 1Gi
+            accessModes: [ReadWriteMany]
+            persistentVolumeReclaimPolicy: Retain
+            hostPath:
+              path: /mnt/dwk-todo
+              type: Directory
+          ---
+          apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata:
+            name: todo-cache
+          spec:
+            storageClassName: ""
+            volumeName: todo-cache
+            accessModes: [ReadWriteMany]
+            resources:
+              requests:
+                storage: 1Gi
+          FILE_EOF
+          mkdir -p "$(dirname 'todo-app/index.js')"
+          cat > 'todo-app/index.js' <<'FILE_EOF'
+          const http = require('node:http');
+          const fs = require('node:fs/promises');
+          const port = Number(process.env.PORT || 8080);
+          const cache = '/cache/image.jpg';
+          const ttl = 10 * 60 * 1000;
+          let pending;
+          const refresh = async () => {
+            const response = await fetch('https://picsum.photos/1200', {signal: AbortSignal.timeout(30000)});
+            if (!response.ok) throw new Error('Image request failed: ' + response.status);
+            const bytes = Buffer.from(await response.arrayBuffer());
+            await fs.writeFile(cache + '.tmp', bytes); await fs.rename(cache + '.tmp', cache); return bytes;
+          };
+          async function image() {
+            try { const stat = await fs.stat(cache); if (Date.now() - stat.mtimeMs < ttl) return fs.readFile(cache); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+            if (!pending) pending = refresh().finally(() => { pending = undefined; });
+            try { return await pending; } catch (e) { try { return await fs.readFile(cache); } catch { throw e; } }
+          }
+          const page = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Todo app</title><body><h1>Todo app</h1><img src="/image" alt="Daily inspiration" width="480"><p>Kubernetes project</p></body></html>';
+          http.createServer(async (req,res) => {
+            try {
+              if (req.method === 'GET' && req.url === '/') { res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}); return res.end(page); }
+              if (req.method === 'GET' && req.url === '/image') { const bytes = await image(); res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'no-cache'}); return res.end(bytes); }
+              res.writeHead(404); res.end('Not found');
+            } catch (e) { console.error(e); res.writeHead(503); res.end('Image unavailable'); }
+          }).listen(port,'0.0.0.0',()=>console.log('Server started in port '+port));
+          FILE_EOF
+          mkdir -p "$(dirname 'todo-app/manifests/deployment.yaml')"
+          cat > 'todo-app/manifests/deployment.yaml' <<'FILE_EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: todo-app
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: todo-app
+            template:
+              metadata:
+                labels:
+                  app: todo-app
+              spec:
+                securityContext:
+                  fsGroup: 1000
+                volumes:
+                  - name: persistent
+                    persistentVolumeClaim:
+                      claimName: todo-cache
+                containers:
+                  - name: todo-app
+                    image: todo-app:1.12
+                    imagePullPolicy: IfNotPresent
+                    env:
+                      - name: PORT
+                        value: "8080"
+                    ports:
+                      - containerPort: 8080
+                    volumeMounts:
+                      - name: persistent
+                        mountPath: /cache
+          FILE_EOF
+          kubectl apply -f storage/todo-cache.yaml
+          import_image todo-app:1.12 todo-app
+          kubectl apply -f todo-app/manifests
+          rollout todo-app
+          fetch http://127.0.0.1:8081/ | grep -F '/image'
+          fetch http://127.0.0.1:8081/image > /tmp/pic1.jpg
+          fetch http://127.0.0.1:8081/image > /tmp/pic2.jpg
+          cmp /tmp/pic1.jpg /tmp/pic2.jpg
+          kubectl rollout restart deployment/todo-app
+          rollout todo-app
+          fetch http://127.0.0.1:8081/image > /tmp/pic3.jpg
+          cmp /tmp/pic1.jpg /tmp/pic3.jpg
+          printf '\n## Image cache (1.12)\n\nCreate a dedicated cache directory, mount it at /mnt/dwk-todo on each k3d node, apply storage/todo-cache.yaml, build/import todo-app:1.12, deploy. The image persists in the volume for ten minutes.\n' >> todo-app/README.md
+          release 1.12 todo-app 'Persistent image cache'
+          # 1.13
+          mkdir -p "$(dirname 'todo-app/index.js')"
+          cat > 'todo-app/index.js' <<'FILE_EOF'
+          const http = require('node:http');
+          const fs = require('node:fs/promises');
+          const port = Number(process.env.PORT || 8080);
+          const cache = '/cache/image.jpg';
+          const ttl = 10 * 60 * 1000;
+          let pending;
+          const refresh = async () => {
+            const response = await fetch('https://picsum.photos/1200', {signal: AbortSignal.timeout(30000)});
+            if (!response.ok) throw new Error('Image request failed: ' + response.status);
+            const bytes = Buffer.from(await response.arrayBuffer());
+            await fs.writeFile(cache + '.tmp', bytes); await fs.rename(cache + '.tmp', cache); return bytes;
+          };
+          async function image() {
+            try { const stat = await fs.stat(cache); if (Date.now() - stat.mtimeMs < ttl) return fs.readFile(cache); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+            if (!pending) pending = refresh().finally(() => { pending = undefined; });
+            try { return await pending; } catch (e) { try { return await fs.readFile(cache); } catch { throw e; } }
+          }
+          const page = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Todo app</title><body><h1>Todo app</h1><img src="/image" alt="Daily inspiration" width="480"><form onsubmit="return false"><label>New todo <input name="todo" maxlength="140" required></label><button type="submit">Send</button></form><ul><li>Learn Kubernetes</li><li>Deploy the todo application</li><li>Review cluster logs</li></ul></body></html>';
+          http.createServer(async (req,res) => {
+            try {
+              if (req.method === 'GET' && req.url === '/') { res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}); return res.end(page); }
+              if (req.method === 'GET' && req.url === '/image') { const bytes = await image(); res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'no-cache'}); return res.end(bytes); }
+              res.writeHead(404); res.end('Not found');
+            } catch (e) { console.error(e); res.writeHead(503); res.end('Image unavailable'); }
+          }).listen(port,'0.0.0.0',()=>console.log('Server started in port '+port));
+          FILE_EOF
+          mkdir -p "$(dirname 'todo-app/manifests/deployment.yaml')"
+          cat > 'todo-app/manifests/deployment.yaml' <<'FILE_EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: todo-app
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: todo-app
+            template:
+              metadata:
+                labels:
+                  app: todo-app
+              spec:
+                securityContext:
+                  fsGroup: 1000
+                volumes:
+                  - name: persistent
+                    persistentVolumeClaim:
+                      claimName: todo-cache
+                containers:
+                  - name: todo-app
+                    image: todo-app:1.13
+                    imagePullPolicy: IfNotPresent
+                    env:
+                      - name: PORT
+                        value: "8080"
+                    ports:
+                      - containerPort: 8080
+                    volumeMounts:
+                      - name: persistent
+                        mountPath: /cache
+          FILE_EOF
+          import_image todo-app:1.13 todo-app
+          kubectl apply -f todo-app/manifests
+          rollout todo-app
+          fetch http://127.0.0.1:8081/ | tee /tmp/todo-page
+          grep -F 'maxlength="140"' /tmp/todo-page
+          grep -F 'type="submit"' /tmp/todo-page
+          grep -F '<li>Learn Kubernetes</li>' /tmp/todo-page
+          release 1.13 todo-app 'Todo form and sample tasks'
+      - name: Clean up temporary cluster
+        if: always()
+        run: k3d cluster delete dwk
