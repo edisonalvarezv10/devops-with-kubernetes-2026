@@ -53,3 +53,5 @@ Course laboratory and Kubernetes manifests. Implementations and integration test
 - [5.1 — Custom resource and reconciler](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/5.1/dummysite) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50979112839)
 
 - [5.4 — Wikipedia init and refreshing sidecar](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/5.4/wiki-mirror) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50979736003)
+
+- [4.3 — Prometheus query](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/4.3/prometheus) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51192007454)
