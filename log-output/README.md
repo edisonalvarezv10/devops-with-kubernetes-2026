@@ -16,3 +16,9 @@ kubectl logs deployment/log-output --follow
 ```
 
 The UUID should remain constant across log entries.
+
+## Declarative deployment (1.3)
+
+    kubectl apply -f manifests/deployment.yaml
+    kubectl rollout restart deployment/log-output
+    kubectl logs deployment/log-output --follow
