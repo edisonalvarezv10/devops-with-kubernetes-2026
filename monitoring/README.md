@@ -1,0 +1,2 @@
+# Todo observability (2.10)
+Loki stores logs, Alloy tails Kubernetes pod logs using the Kubernetes API, and Grafana exposes Loki through its provisioned data source. Use the Helm chart values and Alloy configuration in this directory (see workflow local-observability.yml). Port-forward service grafana in monitoring, open Explore and query {namespace="project"} |= "Maximum 140 characters". The JSON result in this directory was obtained from Grafana's datasource proxy after a 141-character test request was actually rejected. No Google Cloud resources are used.
