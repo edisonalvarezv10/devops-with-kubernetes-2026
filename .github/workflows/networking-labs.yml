@@ -1,0 +1,336 @@
+name: Networking exercises 1.5-1.9
+on: workflow_dispatch
+permissions:
+  contents: write
+concurrency:
+  group: course-releases
+  cancel-in-progress: false
+jobs:
+  labs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install k3d and start ephemeral cluster
+        run: |
+          curl -fsSL https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64 -o /tmp/k3d
+          sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
+          k3d cluster create dwk -a 2 --wait -p "8082:30080@server:0" -p "8081:80@loadbalancer"
+      - name: Test and release each exercise
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          release() {
+            tag="$1"; app="$2"; label="$3"
+            if gh release view "$tag" >/dev/null 2>&1; then echo "Release $tag already exists; stopping to avoid overwriting it"; exit 1; fi
+            printf '\n- [%s — %s](https://github.com/%s/tree/%s/%s) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$tag" "$label" "$GITHUB_REPOSITORY" "$tag" "$app" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
+            git add README.md log-output todo-app; if [ -d ping-pong ]; then git add ping-pong; fi
+            git commit -m "Exercise $tag: $label"
+            git push origin HEAD:main
+            gh release create "$tag" --target "$(git rev-parse HEAD)" --title "$tag" --notes "$label; Kubernetes verification: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          }
+          import_image() { docker build -t "$1" "$2"; k3d image import "$1" -c dwk; }
+          rollout() { kubectl rollout status "deployment/$1" --timeout=180s; }
+          fetch() { curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "$1"; }
+          # 1.5
+          mkdir -p "$(dirname 'todo-app/index.js')"
+          cat > 'todo-app/index.js' <<'FILE_EOF'
+          const http = require('node:http');
+          const port = Number(process.env.PORT || 8080);
+          if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT');
+          const page = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Todo app</title><body><h1>Todo app</h1><p>Kubernetes project</p></body></html>';
+          const server = http.createServer((req, res) => {
+            if (req.method === 'GET' && req.url === '/') { res.writeHead(200, {'Content-Type':'text/html; charset=utf-8'}); res.end(page); }
+            else { res.writeHead(404); res.end('Not found'); }
+          });
+          server.listen(port, '0.0.0.0', () => console.log('Server started in port ' + port));
+          FILE_EOF
+          mkdir -p "$(dirname 'todo-app/manifests/deployment.yaml')"
+          cat > 'todo-app/manifests/deployment.yaml' <<'FILE_EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: todo-app
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: todo-app
+            template:
+              metadata:
+                labels:
+                  app: todo-app
+              spec:
+                containers:
+                  - name: todo-app
+                    image: todo-app:1.5
+                    imagePullPolicy: IfNotPresent
+                    env:
+                      - name: PORT
+                        value: "8080"
+                    ports:
+                      - containerPort: 8080
+          FILE_EOF
+          import_image todo-app:1.5 todo-app
+          kubectl apply -f todo-app/manifests/deployment.yaml
+          rollout todo-app
+          kubectl port-forward deployment/todo-app 8080:8080 >/tmp/port-forward.log 2>&1 &
+          PF_PID=$!
+          fetch http://127.0.0.1:8080/ | grep -F 'Kubernetes project'
+          google-chrome --headless --no-sandbox --disable-dev-shm-usage --dump-dom http://127.0.0.1:8080/ | grep -F 'Kubernetes project'
+          kill "$PF_PID"
+          printf '\n## Port forwarding (1.5)\n\nBuild/import todo-app:1.5, apply manifests and run kubectl port-forward deployment/todo-app 8080:8080, then open http://localhost:8080 .\n' >> todo-app/README.md
+          release 1.5 todo-app 'HTTP endpoint and port forwarding'
+          # 1.6
+          mkdir -p "$(dirname 'todo-app/manifests/service.yaml')"
+          cat > 'todo-app/manifests/service.yaml' <<'FILE_EOF'
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: todo-app
+          spec:
+            type: NodePort
+            selector:
+              app: todo-app
+            ports:
+              - port: 8080
+                targetPort: 8080
+                nodePort: 30080
+          FILE_EOF
+          kubectl apply -f todo-app/manifests/service.yaml
+          fetch http://127.0.0.1:8082/ | grep -F 'Kubernetes project'
+          printf '\n## NodePort (1.6)\n\nCreate k3d with -p "8082:30080@server:0" and apply the service manifest. Visit http://localhost:8082 .\n' >> todo-app/README.md
+          release 1.6 todo-app 'NodePort service'
+          # 1.7
+          mkdir -p "$(dirname 'log-output/index.js')"
+          cat > 'log-output/index.js' <<'FILE_EOF'
+          const { randomUUID } = require('node:crypto');
+          const http = require('node:http');
+          const id = randomUUID();
+          const status = () => new Date().toISOString() + ': ' + id;
+          console.log(status());
+          setInterval(() => console.log(status()), 5000);
+          http.createServer((req, res) => {
+            if (req.method === 'GET' && ['/', '/log'].includes(req.url)) { res.writeHead(200, {'Content-Type':'text/plain'}); res.end(status()); }
+            else { res.writeHead(404); res.end('Not found'); }
+          }).listen(Number(process.env.PORT || 8080), '0.0.0.0');
+          FILE_EOF
+          mkdir -p "$(dirname 'log-output/manifests/deployment.yaml')"
+          cat > 'log-output/manifests/deployment.yaml' <<'FILE_EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: log-output
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: log-output
+            template:
+              metadata:
+                labels:
+                  app: log-output
+              spec:
+                containers:
+                  - name: log-output
+                    image: log-output:1.7
+                    imagePullPolicy: IfNotPresent
+                    env:
+                      - name: PORT
+                        value: "8080"
+                    ports:
+                      - containerPort: 8080
+          FILE_EOF
+          mkdir -p "$(dirname 'log-output/manifests/service.yaml')"
+          cat > 'log-output/manifests/service.yaml' <<'FILE_EOF'
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: log-output
+          spec:
+            type: ClusterIP
+            selector:
+              app: log-output
+            ports:
+              - port: 8080
+                targetPort: 8080
+          FILE_EOF
+          mkdir -p "$(dirname 'log-output/manifests/ingress.yaml')"
+          cat > 'log-output/manifests/ingress.yaml' <<'FILE_EOF'
+          apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            name: log-output
+          spec:
+            ingressClassName: traefik
+            rules:
+              - http:
+                  paths:
+                    - path: /
+                      pathType: Prefix
+                      backend:
+                        service:
+                          name: log-output
+                          port:
+                            number: 8080
+          FILE_EOF
+          import_image log-output:1.7 log-output
+          kubectl apply -f log-output/manifests
+          rollout log-output
+          fetch http://127.0.0.1:8081/ | tee /tmp/status
+          grep -Eq '^[0-9]{4}-.*: [0-9a-f-]{36}$' /tmp/status
+          printf '\n## Ingress (1.7)\n\nBuild/import log-output:1.7; cluster mapping -p "8081:80@loadbalancer"; kubectl apply -f manifests; visit http://localhost:8081 .\n' >> log-output/README.md
+          release 1.7 log-output 'Log output Ingress'
+          # 1.8
+          mkdir -p "$(dirname 'todo-app/manifests/service.yaml')"
+          cat > 'todo-app/manifests/service.yaml' <<'FILE_EOF'
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: todo-app
+          spec:
+            type: ClusterIP
+            selector:
+              app: todo-app
+            ports:
+              - port: 8080
+                targetPort: 8080
+          FILE_EOF
+          mkdir -p "$(dirname 'todo-app/manifests/ingress.yaml')"
+          cat > 'todo-app/manifests/ingress.yaml' <<'FILE_EOF'
+          apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            name: todo-app
+          spec:
+            ingressClassName: traefik
+            rules:
+              - http:
+                  paths:
+                    - path: /
+                      pathType: Prefix
+                      backend:
+                        service:
+                          name: todo-app
+                          port:
+                            number: 8080
+          FILE_EOF
+          kubectl delete ingress log-output
+          kubectl apply -f todo-app/manifests
+          fetch http://127.0.0.1:8081/ | grep -F 'Kubernetes project'
+          kubectl get service todo-app
+          printf '\n## Ingress (1.8)\n\nUse cluster mapping -p "8081:80@loadbalancer", remove the Log output ingress temporarily, then apply the Todo manifests and visit http://localhost:8081 .\n' >> todo-app/README.md
+          release 1.8 todo-app 'Ingress replaces NodePort'
+          # 1.9
+          mkdir -p "$(dirname 'ping-pong/index.js')"
+          cat > 'ping-pong/index.js' <<'FILE_EOF'
+          const http = require('node:http');
+          let count = 0;
+          http.createServer((req, res) => {
+            if (req.method === 'GET' && req.url === '/pingpong') { res.writeHead(200, {'Content-Type':'text/plain'}); res.end('pong ' + count++); }
+            else { res.writeHead(404); res.end('Not found'); }
+          }).listen(Number(process.env.PORT || 8080), '0.0.0.0');
+          FILE_EOF
+          mkdir -p "$(dirname 'ping-pong/Dockerfile')"
+          cat > 'ping-pong/Dockerfile' <<'FILE_EOF'
+          FROM node:22-alpine
+          WORKDIR /app
+          COPY index.js .
+          USER node
+          CMD ["node", "index.js"]
+          FILE_EOF
+          mkdir -p "$(dirname 'ping-pong/manifests/deployment.yaml')"
+          cat > 'ping-pong/manifests/deployment.yaml' <<'FILE_EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: ping-pong
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: ping-pong
+            template:
+              metadata:
+                labels:
+                  app: ping-pong
+              spec:
+                containers:
+                  - name: ping-pong
+                    image: ping-pong:1.9
+                    imagePullPolicy: IfNotPresent
+                    env:
+                      - name: PORT
+                        value: "8080"
+                    ports:
+                      - containerPort: 8080
+          FILE_EOF
+          mkdir -p "$(dirname 'ping-pong/manifests/service.yaml')"
+          cat > 'ping-pong/manifests/service.yaml' <<'FILE_EOF'
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: ping-pong
+          spec:
+            type: ClusterIP
+            selector:
+              app: ping-pong
+            ports:
+              - port: 8080
+                targetPort: 8080
+          FILE_EOF
+          mkdir -p "$(dirname 'ping-pong/README.md')"
+          cat > 'ping-pong/README.md' <<'FILE_EOF'
+          # Ping-pong
+          
+          GET /pingpong returns pong and an incrementing in-memory count.
+          
+              docker build -t ping-pong:1.9 .
+              k3d image import ping-pong:1.9 -c dwk
+              kubectl apply -f manifests
+          
+          Apply the log-output ingress with the shared routes, and request http://localhost:8081/pingpong .
+          FILE_EOF
+          mkdir -p "$(dirname 'log-output/manifests/ingress.yaml')"
+          cat > 'log-output/manifests/ingress.yaml' <<'FILE_EOF'
+          apiVersion: networking.k8s.io/v1
+          kind: Ingress
+          metadata:
+            name: log-output
+          spec:
+            ingressClassName: traefik
+            rules:
+              - http:
+                  paths:
+                    - path: /log
+                      pathType: Prefix
+                      backend:
+                        service:
+                          name: log-output
+                          port:
+                            number: 8080
+                    - path: /pingpong
+                      pathType: Prefix
+                      backend:
+                        service:
+                          name: ping-pong
+                          port:
+                            number: 8080
+          FILE_EOF
+          import_image ping-pong:1.9 ping-pong
+          kubectl apply -f ping-pong/manifests
+          rollout ping-pong
+          kubectl apply -f log-output/manifests/ingress.yaml
+          fetch http://127.0.0.1:8081/log | tee /tmp/status
+          grep -Eq '^[0-9]{4}-.*: [0-9a-f-]{36}$' /tmp/status
+          [ "$(fetch http://127.0.0.1:8081/pingpong)" = 'pong 0' ]
+          [ "$(fetch http://127.0.0.1:8081/pingpong)" = 'pong 1' ]
+          fetch http://127.0.0.1:8081/ | grep -F 'Kubernetes project'
+          printf '\n## Shared ingress (1.9)\n\nApply both log-output and ping-pong manifests. Routes: /log for status, /pingpong for the counter, / for Todo.\n' >> log-output/README.md
+          release 1.9 ping-pong 'Shared ingress with Ping-pong'
+      - name: Clean up temporary cluster
+        if: always()
+        run: k3d cluster delete dwk
