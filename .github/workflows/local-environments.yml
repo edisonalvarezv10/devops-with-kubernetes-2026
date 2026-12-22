@@ -1,0 +1,202 @@
+name: Argo CD staging and production
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: course-environments
+  cancel-in-progress: false
+jobs:
+  labs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Start k3d cluster
+        run: |
+          curl -fsSL https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64 -o /tmp/k3d
+          sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
+          mkdir -p /tmp/dwk-share /tmp/dwk-todo
+          chmod 0777 /tmp/dwk-share /tmp/dwk-todo
+          k3d cluster create dwk -a 2 --wait -p '8081:80@loadbalancer' --volume /tmp/dwk-share:/mnt/dwk-shared@all --volume /tmp/dwk-todo:/mnt/dwk-todo@all
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: Verify environments with tagged promotion
+        run: |
+          set -euo pipefail
+          test -f broadcaster/manifests/nats.yaml
+          kubectl create namespace argocd
+          kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/v3.1.9/manifests/install.yaml
+          python - <<'PY'
+          from pathlib import Path
+          import yaml,subprocess
+          for app in ['todo-app','todo-backend','broadcaster']:
+           d=yaml.safe_load((Path(app)/'manifests'/'deployment.yaml').read_text()); image=d['spec']['template']['spec']['containers'][0]['image']
+           subprocess.run(['docker','build','-t',image,app],check=True); subprocess.run(['k3d','image','import',image,'-c','dwk'],check=True)
+          PY
+          mkdir -p gitops/environments/{staging,production,applications,evidence}
+          python - <<'PY'
+          import yaml
+          from pathlib import Path
+          from copy import deepcopy
+          for ns in ['staging','production']:
+           for app in ['todo-app','todo-backend','broadcaster']:
+            for dr in ['manifests','database']:
+             for p in (Path(app)/dr).glob('*.yaml'):
+              docs=[]
+              for d in yaml.safe_load_all(p.read_text()):
+               if not d: continue
+               d.setdefault('metadata',{})['namespace']=ns
+               if d['kind']=='Ingress':
+                for rule in d['spec'].get('rules',[]): rule['host']=ns+'.todo.local'
+               if app=='broadcaster' and d['kind']=='Deployment' and d['metadata']['name']=='broadcaster':
+                c=d['spec']['template']['spec']['containers'][0]
+                c['env']=[e for e in c.get('env',[]) if e['name']!='WEBHOOK_URL']
+                c['env'].append({'name':'WEBHOOK_URL','value':''} if ns=='staging' else {'name':'WEBHOOK_URL','valueFrom':{'secretKeyRef':{'name':'broadcaster-webhook','key':'url'}}})
+               docs.append(d)
+              (Path('gitops/environments')/ns/(app+'-'+dr+'-'+p.name)).write_text(yaml.safe_dump_all(docs,sort_keys=False))
+          PY
+          cat > gitops/environments/production/backup.yaml <<'EOF'
+          apiVersion: v1
+          kind: PersistentVolumeClaim
+          metadata:
+            name: postgres-backups
+            namespace: production
+          spec:
+            accessModes: [ReadWriteOnce]
+            resources:
+              requests:
+                storage: 1Gi
+          ---
+          apiVersion: batch/v1
+          kind: CronJob
+          metadata:
+            name: postgres-backup
+            namespace: production
+          spec:
+            schedule: '0 2 * * *'
+            concurrencyPolicy: Forbid
+            jobTemplate:
+              spec:
+                template:
+                  spec:
+                    restartPolicy: OnFailure
+                    containers:
+                    - name: backup
+                      image: postgres:17-alpine
+                      command: [sh,-ec]
+                      args: ['pg_dump -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /backups/db-$(date +%Y%m%d%H%M%S).dump; find /backups -name "*.dump" -mtime +7 -delete']
+                      envFrom:
+                      - secretRef:
+                          name: postgres-auth
+                      env:
+                      - name: PGPASSWORD
+                        valueFrom:
+                          secretKeyRef:
+                            name: postgres-auth
+                            key: POSTGRES_PASSWORD
+                      volumeMounts:
+                      - name: backups
+                        mountPath: /backups
+                    volumes:
+                    - name: backups
+                      persistentVolumeClaim:
+                        claimName: postgres-backups
+          EOF
+          for ns in staging production; do
+            kubectl create namespace "$ns"
+            kubectl -n "$ns" create secret generic postgres-auth --from-literal=POSTGRES_USER=app --from-literal=POSTGRES_DB=app --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+            REV=main; [ "$ns" != production ] || REV=course-production
+            cat > gitops/environments/applications/$ns.yaml <<EOF
+          apiVersion: argoproj.io/v1alpha1
+          kind: Application
+          metadata:
+            name: todo-$ns
+            namespace: argocd
+          spec:
+            project: default
+            source:
+              repoURL: https://github.com/$GITHUB_REPOSITORY.git
+              targetRevision: $REV
+              path: gitops/environments/$ns
+            destination:
+              server: https://kubernetes.default.svc
+              namespace: $ns
+            syncPolicy:
+              automated:
+                prune: true
+                selfHeal: true
+          EOF
+          done
+          cat >/tmp/receiver.js <<'EOF'
+          const http=require('http');http.createServer((req,res)=>{let b='';req.on('data',x=>b+=x);req.on('end',()=>{console.log(b);res.end('ok')})}).listen(9000,'0.0.0.0');
+          EOF
+          docker run --name dwk-webhook --network k3d-dwk -d -v /tmp/receiver.js:/app.js:ro node:22-alpine node /app.js
+          IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' dwk-webhook)
+          kubectl -n production create secret generic broadcaster-webhook --from-literal=url="http://$IP:9000"
+          cat > gitops/environments/promote.sh <<'EOF'
+          #!/bin/bash
+          set -euo pipefail
+          # Called by CI on a production release tag. Only the dedicated course branch is updated.
+          git push origin "$(git rev-parse "$1")":refs/heads/course-production
+          EOF
+          cat > .github/workflows/production-promotion.yml <<'EOF'
+          name: Promote tagged release to production
+          on:
+            push:
+              tags: ['prod-*']
+          permissions:
+            contents: write
+          jobs:
+            promote:
+              runs-on: ubuntu-latest
+              steps:
+                - uses: actions/checkout@v4
+                  with:
+                    fetch-depth: 0
+                - run: bash gitops/environments/promote.sh "$GITHUB_REF"
+          EOF
+          cat > gitops/environments/README.md <<'EOF'
+          # Separate environments
+          Staging watches main. Production watches course-production, advanced automatically from prod-* release tags. Staging broadcasts to stdout only and has no database backup. Production reads its webhook endpoint from an externally created Secret and has a nightly pg_dump CronJob writing to a separate PVC (local persistent volume for this lab, not offsite cloud backup). The validation runs in a temporary k3d cluster, not GKE. For a persistent cluster, use registry images and external durable backup storage.
+          EOF
+          git add gitops/environments .github/workflows/production-promotion.yml; git commit -m 'Add staging and production configuration and tagged promotion'; git pull --rebase origin main; git push origin HEAD:main
+          # Test the same promotion script that the production tag event invokes.
+          git tag prod-lab-4.9
+          bash gitops/environments/promote.sh prod-lab-4.9
+          git push origin refs/tags/prod-lab-4.9
+          for dep in argocd-server argocd-repo-server; do kubectl -n argocd rollout status deploy/$dep --timeout=300s; done
+          kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
+          kubectl apply -f gitops/environments/applications
+          for ns in staging production; do
+           for i in $(seq 1 100); do
+            if kubectl -n argocd get application "todo-$ns" -o json | jq -e '.status.sync.status=="Synced" and .status.health.status=="Healthy"'; then break; fi
+            [ "$i" -lt 100 ] || exit 1; sleep 3
+           done
+           kubectl -n argocd get application "todo-$ns" -o yaml > gitops/environments/evidence/$ns-app.yaml
+           kubectl -n "$ns" exec deploy/todo-backend -- node -e "fetch('http://127.0.0.1:8080/todos',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:'$ns verification'})}).then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).then(console.log).catch(e=>{console.error(e);process.exit(1)})"
+          done
+          for i in $(seq 1 40); do
+           kubectl -n staging logs -l app=broadcaster --tail=30 > /tmp/staging.log
+           docker logs dwk-webhook > /tmp/production.log
+           if grep -q 'staging verification' /tmp/staging.log && grep -q 'production verification' /tmp/production.log; then break; fi
+           [ "$i" -lt 40 ] || exit 1; sleep 2
+          done
+          ! grep -q 'staging verification' /tmp/production.log
+          cp /tmp/{staging,production}.log gitops/environments/evidence/
+          ! kubectl -n staging get cronjob postgres-backup
+          kubectl -n production create job --from=cronjob/postgres-backup backup-test
+          kubectl -n production wait --for=condition=complete job/backup-test --timeout=240s
+          kubectl -n production get job backup-test -o yaml > gitops/environments/evidence/backup-job.yaml
+          printf '\n- [4.9 — Staging and production](https://github.com/%s/tree/4.9/gitops/environments) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
+          git add gitops/environments/evidence README.md; git commit -m 'Verify staging and production sync, webhook isolation and backup'; git pull --rebase origin main; git push origin HEAD:main
+          gh release create 4.9 --target "$(git rev-parse HEAD)" --title 4.9 --notes "Separate local namespaces, tagged promotion and backup validation: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Cleanup
+        if: always()
+        run: |
+          docker rm -f dwk-webhook || true
+          k3d cluster delete dwk
