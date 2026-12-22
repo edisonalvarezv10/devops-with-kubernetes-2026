@@ -1,0 +1,123 @@
+name: Knative serverless local labs
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: course-releases
+  cancel-in-progress: false
+jobs:
+  labs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Start k3d cluster
+        run: |
+          curl -fsSL https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64 -o /tmp/k3d
+          sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
+          mkdir -p /tmp/dwk-share /tmp/dwk-todo
+          chmod 0777 /tmp/dwk-share /tmp/dwk-todo
+          k3d cluster create dwk -a 2 --wait -p '8081:80@loadbalancer' --k3s-arg '--disable=traefik@server:0' --image rancher/k3s:v1.34.1-k3s1
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: Verify exercises 5.6 and 5.7
+        run: |
+          set -euo pipefail
+          mkdir -p knative
+          cat > knative/install.sh <<'EOF'
+          #!/bin/bash
+          set -euo pipefail
+          kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.24.2/serving-crds.yaml
+          kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.24.2/serving-core.yaml
+          kubectl apply -f https://github.com/knative-extensions/net-kourier/releases/download/knative-v1.24.2/kourier.yaml
+          kubectl patch configmap config-network -n knative-serving --type merge --patch '{"data":{"ingress-class":"kourier.ingress.networking.knative.dev"}}'
+          kubectl -n knative-serving rollout status deployment/controller --timeout=240s
+          kubectl -n knative-serving rollout status deployment/webhook --timeout=240s
+          kubectl -n kourier-system rollout status deployment/3scale-kourier-gateway --timeout=240s
+          kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.24.2/serving-default-domain.yaml
+          kubectl -n knative-serving wait --for=condition=complete job/default-domain --timeout=180s || true
+          EOF
+          bash knative/install.sh
+          kubectl -n knative-serving get pods | tee knative/serving-pods.txt
+          cat > knative/hello.yaml <<'EOF'
+          apiVersion: serving.knative.dev/v1
+          kind: Service
+          metadata:
+            name: hello
+          spec:
+            template:
+              metadata:
+                name: hello-v1
+                annotations:
+                  autoscaling.knative.dev/min-scale: '0'
+              spec:
+                containers:
+                - image: ghcr.io/knative/helloworld-go:latest
+                  env:
+                  - name: TARGET
+                    value: World
+            traffic:
+            - revisionName: hello-v1
+              percent: 100
+          EOF
+          kubectl apply -f knative/hello.yaml
+          kubectl wait --for=condition=Ready ksvc/hello --timeout=240s
+          HOST=$(kubectl get ksvc hello -o jsonpath='{.status.url}' | sed 's#http://##')
+          kubectl -n kourier-system port-forward service/kourier 8083:80 >/tmp/kourier.log 2>&1 &
+          for i in $(seq 1 30); do if curl -fsS -H "Host: $HOST" http://127.0.0.1:8083 | grep -i World; then break; fi; [ "$i" -lt 30 ] || exit 1; sleep 2; done
+          # Wait until the actual revision scales to zero, then invoke it again.
+          for i in $(seq 1 100); do if [ "$(kubectl get pods -l serving.knative.dev/revision=hello-v1 --no-headers | wc -l)" -eq 0 ]; then break; fi; [ "$i" -lt 100 ] || exit 1; sleep 2; done
+          kubectl get pods -l serving.knative.dev/revision=hello-v1 | tee knative/scale-to-zero.txt
+          curl -fsS -H "Host: $HOST" http://127.0.0.1:8083 | tee knative/cold-start.txt
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+          p=Path('knative/hello.yaml');d=yaml.safe_load(p.read_text());d['spec']['template']['metadata']['name']='hello-v2';d['spec']['template']['spec']['containers'][0]['env'][0]['value']='Knative';d['spec']['traffic']=[{'revisionName':'hello-v1','percent':50},{'revisionName':'hello-v2','percent':50}];Path('knative/hello-split.yaml').write_text(yaml.safe_dump(d,sort_keys=False))
+          PY
+          kubectl apply -f knative/hello-split.yaml
+          kubectl wait --for=condition=Ready ksvc/hello --timeout=240s
+          kubectl get ksvc hello -o yaml > knative/traffic-status.yaml
+          for i in $(seq 1 30); do curl -fsS -H "Host: $HOST" http://127.0.0.1:8083; done | tee knative/traffic-responses.txt
+          grep -i World knative/traffic-responses.txt
+          grep -i Knative knative/traffic-responses.txt
+          printf '\n- [5.6 — Knative Serving, scale-to-zero and traffic splitting](https://github.com/%s/tree/5.6/knative) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
+          git add knative README.md; git commit -m 'Exercise 5.6: Knative Serving, scale to zero and traffic splitting'; git push origin HEAD:main
+          gh release create 5.6 --target "$(git rev-parse HEAD)" --title 5.6 --notes "Knative in local k3d: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          # Serverless Ping-pong
+          kubectl apply -f log-output/namespace.yaml
+          kubectl -n exercises create secret generic postgres-auth --from-literal=POSTGRES_USER=app --from-literal=POSTGRES_DB=app --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          kubectl apply -f ping-pong/database/postgres.yaml
+          kubectl -n exercises rollout status statefulset/postgres --timeout=240s
+          kubectl patch configmap config-deployment -n knative-serving --type merge --patch '{"data":{"registries-skipping-tag-resolving":"dev.local"}}'
+          docker build -t dev.local/ping-pong:5.7 ping-pong
+          k3d image import dev.local/ping-pong:5.7 -c dwk
+          mkdir -p ping-pong/knative
+          python - <<'PY'
+          import yaml
+          from pathlib import Path
+          d=yaml.safe_load(Path('ping-pong/manifests/deployment.yaml').read_text());c=d['spec']['template']['spec']['containers'][0];c['image']='dev.local/ping-pong:5.7';c['env']=[e for e in c['env'] if e['name']!='PORT'];c.pop('readinessProbe',None);s={'apiVersion':'serving.knative.dev/v1','kind':'Service','metadata':{'name':'ping-pong','namespace':'exercises','labels':{'networking.knative.dev/visibility':'cluster-local'}},'spec':{'template':{'spec':{'containers':[c]}}}};Path('ping-pong/knative/service.yaml').write_text(yaml.safe_dump(s,sort_keys=False))
+          PY
+          kubectl apply -f ping-pong/knative/service.yaml
+          kubectl -n exercises wait --for=condition=Ready ksvc/ping-pong --timeout=240s
+          docker build -t log-output:2.5 log-output
+          k3d image import log-output:2.5 -c dwk
+          python - <<'PY'
+          import yaml
+          from pathlib import Path
+          p=Path('log-output/manifests/deployment.yaml');d=yaml.safe_load(p.read_text());c=next(c for c in d['spec']['template']['spec']['containers'] if c['name']=='reader');c['env']=[e for e in c.get('env',[]) if e['name']!='PING_URL'];c['env'].append({'name':'PING_URL','value':'http://ping-pong.exercises.svc.cluster.local/pongs'});p.write_text(yaml.safe_dump(d,sort_keys=False))
+          PY
+          kubectl apply -f log-output/manifests
+          kubectl -n exercises rollout status deploy/log-output --timeout=180s
+          kubectl -n exercises exec deploy/log-output -c reader -- node -e 'async function run(){const p=await fetch("http://ping-pong.exercises.svc.cluster.local/pingpong");if(!p.ok)throw Error(p.status);console.log(await p.text());const r=await fetch("http://127.0.0.1:8080/log");if(!r.ok)throw Error(r.status);console.log(await r.text());}run().catch(e=>{console.error(e);process.exit(1)})' | tee ping-pong/knative/verified.txt
+          printf '\n- [5.7 — Serverless Ping-pong](https://github.com/%s/tree/5.7/ping-pong/knative) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
+          git add ping-pong log-output README.md; git commit -m 'Exercise 5.7: Knative Ping-pong and Log Output integration'; git push origin HEAD:main
+          gh release create 5.7 --target "$(git rev-parse HEAD)" --title 5.7 --notes "Local serverless integration: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          
+      - name: Cleanup
+        if: always()
+        run: k3d cluster delete dwk
