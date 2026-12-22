@@ -21,3 +21,7 @@ Build/import todo-app:1.5, apply manifests and run kubectl port-forward deployme
 ## NodePort (1.6)
 
 Create k3d with -p "8082:30080@server:0" and apply the service manifest. Visit http://localhost:8082 .
+
+## Ingress (1.8)
+
+Use cluster mapping -p "8081:80@loadbalancer", remove the Log output ingress temporarily, then apply the Todo manifests and visit http://localhost:8081 .
