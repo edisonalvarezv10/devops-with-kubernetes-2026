@@ -1,0 +1,113 @@
+name: Local CPU canary with Argo Rollouts
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: course-releases
+  cancel-in-progress: false
+jobs:
+  labs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Start k3d cluster
+        run: |
+          curl -fsSL https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64 -o /tmp/k3d
+          sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
+          mkdir -p /tmp/dwk-share /tmp/dwk-todo
+          chmod 0777 /tmp/dwk-share /tmp/dwk-todo
+          k3d cluster create dwk -a 2 --wait -p '8081:80@loadbalancer' --volume /tmp/dwk-share:/mnt/dwk-shared@all --volume /tmp/dwk-todo:/mnt/dwk-todo@all
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: Verify the CPU canary gate
+        run: |
+          set -euo pipefail
+          kubectl create namespace exercises
+          kubectl -n exercises create secret generic postgres-auth --from-literal=POSTGRES_USER=app --from-literal=POSTGRES_DB=app --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          kubectl apply -f ping-pong/database/postgres.yaml
+          kubectl -n exercises rollout status statefulset/postgres --timeout=240s
+          docker build -t ping-pong:4.1 -t ping-pong:4.4 ping-pong
+          k3d image import ping-pong:4.1 ping-pong:4.4 -c dwk
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+          helm repo update
+          helm upgrade --install prom prometheus-community/prometheus -n monitoring --create-namespace --set alertmanager.enabled=false --set prometheus-pushgateway.enabled=false --set server.persistentVolume.enabled=false --wait --timeout 5m
+          kubectl create namespace argo-rollouts
+          kubectl apply -n argo-rollouts -f https://github.com/argoproj/argo-rollouts/releases/download/v1.8.3/install.yaml
+          kubectl -n argo-rollouts rollout status deploy/argo-rollouts --timeout=240s
+          mkdir -p ping-pong/canary
+          cat > ping-pong/canary/analysis.yaml <<'EOF'
+          apiVersion: argoproj.io/v1alpha1
+          kind: AnalysisTemplate
+          metadata:
+            name: namespace-cpu
+            namespace: exercises
+          spec:
+            args:
+              - name: threshold
+                value: '5'
+            metrics:
+              - name: namespace-cpu
+                interval: 30s
+                count: 10
+                failureLimit: 0
+                successCondition: len(result) == 1 && result[0] < {{args.threshold}}
+                provider:
+                  prometheus:
+                    address: http://prom-prometheus-server.monitoring.svc.cluster.local
+                    query: sum(rate(container_cpu_usage_seconds_total{namespace="exercises",container!="",container!="POD"}[1m]))
+          EOF
+          # The templated expression needs YAML quoting.
+          sed -i "s/successCondition: .*/successCondition: 'len(result) == 1 \&\& result[0] < {{args.threshold}}'/" ping-pong/canary/analysis.yaml
+          python - <<'PY'
+          import yaml
+          from pathlib import Path
+          p=Path('ping-pong/manifests/deployment.yaml')
+          d=yaml.safe_load(p.read_text()); d['apiVersion']='argoproj.io/v1alpha1';d['kind']='Rollout'
+          d['spec']['replicas']=2
+          d['spec']['template']['spec']['containers'][0]['image']='ping-pong:4.1'
+          d['spec']['strategy']={'canary':{'steps':[{'setWeight':50},{'analysis':{'templates':[{'templateName':'namespace-cpu'}],'args':[{'name':'threshold','value':'5'}]}}]}}
+          Path('ping-pong/canary/rollout.yaml').write_text(yaml.safe_dump(d,sort_keys=False))
+          PY
+          kubectl apply -f ping-pong/canary
+          for i in $(seq 1 90); do
+            if kubectl -n exercises get rollout ping-pong -o json | jq -e '.status.phase=="Healthy"'; then break; fi
+            [ "$i" -lt 90 ] || exit 1
+            sleep 3
+          done
+          kubectl -n monitoring port-forward svc/prom-prometheus-server 9090:80 >/tmp/prom-canary.log 2>&1 &
+          QUERY='sum(rate(container_cpu_usage_seconds_total{namespace="exercises",container!="",container!="POD"}[1m]))'
+          for i in $(seq 1 90); do
+            if curl -fsSG --data-urlencode "query=$QUERY" http://127.0.0.1:9090/api/v1/query > /tmp/cpu.json && jq -e '.data.result | length == 1' /tmp/cpu.json; then break; fi
+            [ "$i" -lt 90 ] || exit 1
+            sleep 3
+          done
+          cp /tmp/cpu.json ping-pong/canary/cpu-result.json
+          kubectl -n exercises get rollout ping-pong -o json | jq -r '.status.stableRS' > /tmp/stable
+          kubectl -n exercises patch rollout ping-pong --type=json -p '[{"op":"replace","path":"/spec/strategy/canary/steps/1/analysis/args/0/value","value":"-0.001"},{"op":"replace","path":"/spec/template/spec/containers/0/image","value":"ping-pong:4.4"}]'
+          for i in $(seq 1 120); do
+            if kubectl -n exercises get analysisruns -o json | jq -e '[.items[] | select(.status.phase=="Failed")] | length>0'; then break; fi
+            [ "$i" -lt 120 ] || exit 1
+            sleep 3
+          done
+          kubectl -n exercises get analysisruns -o yaml > ping-pong/canary/failed-analysis.yaml
+          kubectl -n exercises get rollout ping-pong -o json | jq -e --arg stable "$(cat /tmp/stable)" '.status.stableRS==$stable and .status.abort==true'
+          kubectl -n exercises get rollout ping-pong -o yaml > ping-pong/canary/aborted-rollout.yaml
+          cat > ping-pong/canary/README.md <<'EOF'
+          # Exercise 4.4 — Canary CPU gate
+          Argo Rollouts checks total namespace CPU usage every 30 seconds for ten measurements (five minutes). It aborts on the first value above five CPU cores. For the failure test the threshold was lowered below zero and a new image was requested; the stable ReplicaSet remained active. See CPU query, failed AnalysisRun and aborted Rollout evidence. Tested in a real ephemeral Kubernetes cluster (k3d).
+          EOF
+          printf '\n- [4.4 — Canary CPU gate](https://github.com/%s/tree/4.4/ping-pong/canary) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
+          git add ping-pong/canary README.md
+          git commit -m 'Exercise 4.4: verify namespace CPU canary abort'
+          git pull --rebase origin main
+          git push origin HEAD:main
+          gh release create 4.4 --target "$(git rev-parse HEAD)" --title 4.4 --notes "Argo Rollouts CPU threshold verified with Prometheus; https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Cleanup
+        if: always()
+        run: k3d cluster delete dwk
