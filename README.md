@@ -25,3 +25,5 @@ Course laboratory and Kubernetes manifests. Implementations and integration test
 - [1.10 — Sidecar and shared emptyDir](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/1.10/log-output) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50976073063)
 
 - [1.11 — Shared persistent counter](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/1.11/log-output) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50976899195)
+
+- [1.12 — Persistent image cache](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/1.12/todo-app) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50977293766)

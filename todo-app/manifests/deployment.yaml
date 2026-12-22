@@ -12,12 +12,25 @@ spec:
       labels:
         app: todo-app
     spec:
+      securityContext:
+        fsGroup: 1000
+      volumes:
+        - name: persistent
+          persistentVolumeClaim:
+            claimName: todo-cache
       containers:
         - name: todo-app
-          image: todo-app:1.5
+          image: todo-app:1.12
           imagePullPolicy: IfNotPresent
           env:
             - name: PORT
               value: "8080"
           ports:
             - containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+            periodSeconds: 2
+          volumeMounts:
+            - name: persistent
+              mountPath: /cache

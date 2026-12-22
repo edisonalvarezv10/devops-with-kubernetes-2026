@@ -25,3 +25,7 @@ Create k3d with -p "8082:30080@server:0" and apply the service manifest. Visit h
 ## Ingress (1.8)
 
 Use cluster mapping -p "8081:80@loadbalancer", remove the Log output ingress temporarily, then apply the Todo manifests and visit http://localhost:8081 .
+
+## Image cache (1.12)
+
+Create a dedicated cache directory, mount it at /mnt/dwk-todo on each k3d node, apply storage/todo-cache.yaml, build/import todo-app:1.12, deploy. The image persists in the volume for ten minutes.
