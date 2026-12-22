@@ -1,0 +1,41 @@
+name: Verify Log output
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install k3d
+        run: |
+          curl --fail --location --silent --show-error https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64 -o /tmp/k3d
+          sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
+          k3d version
+      - name: Build and deploy
+        run: |
+          docker build -t log-output:1.1 log-output
+          k3d cluster create dwk -a 2 --wait
+          k3d image import log-output:1.1 -c dwk
+          kubectl create deployment log-output --image=log-output:1.1
+          kubectl rollout status deployment/log-output --timeout=180s
+          kubectl get pods -o wide
+      - name: Verify log output
+        run: |
+          sleep 12
+          kubectl logs deployment/log-output | tee /tmp/log-output.txt
+          python3 - <<'PY'
+          import datetime, uuid
+          lines = open('/tmp/log-output.txt').read().strip().splitlines()
+          assert len(lines) >= 3, lines
+          entries = [line.split(': ', 1) for line in lines]
+          ids = [uuid.UUID(value) for _, value in entries]
+          assert len(set(ids)) == 1, ids
+          times = [datetime.datetime.fromisoformat(stamp.replace('Z', '+00:00')) for stamp, _ in entries]
+          assert all(4.5 <= (b-a).total_seconds() <= 5.5 for a, b in zip(times, times[1:])), times
+          print('PASS: stable UUID and ~5 second intervals')
+          PY
+      - name: Cleanup
+        if: always()
+        run: k3d cluster delete dwk
