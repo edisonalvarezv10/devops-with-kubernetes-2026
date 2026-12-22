@@ -9,3 +9,5 @@ Course laboratory and Kubernetes manifests. Implementations and integration test
 - [1.2 — Todo server](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/1.2/todo-app) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50975313556)
 
 - [1.3 — Declarative Log output](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/1.3/log-output) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50975313556)
+
+- [1.4 — Declarative Todo server](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/1.4/todo-app) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50975313556)

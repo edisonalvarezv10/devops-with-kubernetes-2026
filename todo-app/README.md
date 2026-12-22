@@ -8,3 +8,8 @@ The Node.js HTTP server listens on PORT (default 8080). Run locally with node in
     kubectl set env deployment/todo-app PORT=8080
     kubectl rollout status deployment/todo-app
     kubectl logs deployment/todo-app
+
+## Declarative deployment (1.4)
+
+    kubectl apply -f manifests/deployment.yaml
+    kubectl rollout status deployment/todo-app
