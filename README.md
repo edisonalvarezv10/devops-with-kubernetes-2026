@@ -61,3 +61,5 @@ Course laboratory and Kubernetes manifests. Implementations and integration test
 - [4.1 — Database-dependent readiness probes](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/4.1/log-output) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51192517212)
 
 - [4.2 — Health endpoints, break button and automatic restart](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/4.2/todo-app) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51193384936)
+
+- [4.5 — Persisted Done field and PUT update](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/4.5/todo-app) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51193384936)
