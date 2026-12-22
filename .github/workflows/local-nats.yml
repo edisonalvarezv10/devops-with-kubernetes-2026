@@ -158,7 +158,7 @@ jobs:
           The Todo backend publishes events to NATS; six queue-group subscribers compete for each message so it is delivered once. Configure the WEBHOOK_URL key in broadcaster-config to a real generic HTTP endpoint. For verification the receiver runs as a separate Docker service outside the Kubernetes cluster, not a public chat service, keeping testing private and cost-free. verified-messages.jsonl is the receiver's actual output from five creates and five updates.
           EOF
           printf '\n- [4.6 — NATS and six-replica broadcaster](https://github.com/%s/tree/4.6/broadcaster) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
-          git add broadcaster todo-backend README.md; git commit -m 'Exercise 4.6: NATS queue group with six broadcasters'; git push origin HEAD:main
+          git add broadcaster todo-backend/index.js todo-backend/package.json todo-backend/package-lock.json todo-backend/manifests/deployment.yaml README.md; git commit -m 'Exercise 4.6: NATS queue group with six broadcasters'; git pull --rebase origin main; git push origin HEAD:main
           gh release create 4.6 --target "$(git rev-parse HEAD)" --title 4.6 --notes "Generic external HTTP receiver verified locally: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           
       - name: Cleanup
