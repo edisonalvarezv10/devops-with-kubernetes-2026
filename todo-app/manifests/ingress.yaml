@@ -14,3 +14,10 @@ spec:
                 name: todo-app
                 port:
                   number: 8080
+          - path: /todos
+            pathType: Prefix
+            backend:
+              service:
+                name: todo-backend
+                port:
+                  number: 8080

@@ -15,7 +15,7 @@ async function image() {
   if (!pending) pending = refresh().finally(() => { pending = undefined; });
   try { return await pending; } catch (e) { try { return await fs.readFile(cache); } catch { throw e; } }
 }
-const page = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Todo app</title><body><h1>Todo app</h1><img src="/image" alt="Daily inspiration" width="480"><form onsubmit="return false"><label>New todo <input name="todo" maxlength="140" required></label><button type="submit">Send</button></form><ul><li>Learn Kubernetes</li><li>Deploy the todo application</li><li>Review cluster logs</li></ul></body></html>';
+const page = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Todo app</title><body><h1>Todo app</h1><img src="/image" alt="Daily inspiration" width="480"><form id="todoForm"><label>New todo <input name="todo" maxlength="140" required></label><button type="submit">Send</button></form><ul id="todos"></ul><script>const form=document.getElementById("todoForm"),list=document.getElementById("todos");async function load(){const r=await fetch("/todos");const tasks=await r.json();list.replaceChildren(...tasks.map(t=>{const li=document.createElement("li");li.textContent=t.text;return li;}));}form.addEventListener("submit",async e=>{e.preventDefault();const r=await fetch("/todos",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:form.elements.todo.value})});if(r.ok){form.reset();await load();}else{alert("Could not create todo");}});load().catch(console.error);</script></body></html>';
 http.createServer(async (req,res) => {
   try {
     if (req.method === 'GET' && req.url === '/') { res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}); return res.end(page); }

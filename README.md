@@ -31,3 +31,5 @@ Course laboratory and Kubernetes manifests. Implementations and integration test
 - [1.13 — Todo form and sample tasks](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/1.13/todo-app) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50977293766)
 
 - [2.1 — Inter-pod HTTP communication](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/2.1/log-output) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50977687355)
+
+- [2.2 — REST todo backend and frontend](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/2.2/todo-app) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50977687355)
