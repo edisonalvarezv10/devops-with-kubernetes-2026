@@ -1,0 +1,2 @@
+# GitOps: Argo CD
+The Applications track the main branch and automatically reconcile their directories. Apply each Application once after installing Argo CD; the controller, not kubectl, applies workload configurations. For the free CI validation, application images are built and imported into an ephemeral k3d cluster; in a persistent cluster use immutable registry images and install the postgres-auth Secrets outside Git. No GKE or permanent online environment is claimed.
