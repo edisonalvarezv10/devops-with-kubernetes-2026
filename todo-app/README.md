@@ -13,3 +13,7 @@ The Node.js HTTP server listens on PORT (default 8080). Run locally with node in
 
     kubectl apply -f manifests/deployment.yaml
     kubectl rollout status deployment/todo-app
+
+## Port forwarding (1.5)
+
+Build/import todo-app:1.5, apply manifests and run kubectl port-forward deployment/todo-app 8080:8080, then open http://localhost:8080 .
