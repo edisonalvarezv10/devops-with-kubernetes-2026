@@ -51,3 +51,5 @@ Course laboratory and Kubernetes manifests. Implementations and integration test
 - [3.9 — DBaaS versus self-managed PostgreSQL comparison](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/3.9/todo-app) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50979112839)
 
 - [5.1 — Custom resource and reconciler](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/5.1/dummysite) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50979112839)
+
+- [5.4 — Wikipedia init and refreshing sidecar](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/5.4/wiki-mirror) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50979736003)
