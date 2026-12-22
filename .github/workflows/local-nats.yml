@@ -1,0 +1,168 @@
+name: NATS queue group and generic webhook
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: course-releases
+  cancel-in-progress: false
+jobs:
+  labs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Start k3d cluster
+        run: |
+          curl -fsSL https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64 -o /tmp/k3d
+          sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
+          mkdir -p /tmp/dwk-share /tmp/dwk-todo
+          chmod 0777 /tmp/dwk-share /tmp/dwk-todo
+          k3d cluster create dwk -a 2 --wait -p '8081:80@loadbalancer' --volume /tmp/dwk-share:/mnt/dwk-shared@all --volume /tmp/dwk-todo:/mnt/dwk-todo@all
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: Verify exercise 4.6
+        run: |
+          set -euo pipefail
+          kubectl apply -f todo-app/namespace.yaml
+          kubectl -n project create secret generic postgres-auth --from-literal=POSTGRES_USER=app --from-literal=POSTGRES_DB=app --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          kubectl apply -f todo-backend/database/postgres.yaml
+          kubectl -n project rollout status statefulset/postgres --timeout=240s
+          mkdir -p broadcaster/manifests
+          cat > broadcaster/manifests/nats.yaml <<'EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: nats
+            namespace: project
+          spec:
+            replicas: 1
+            selector:
+              matchLabels: {app: nats}
+            template:
+              metadata:
+                labels: {app: nats}
+              spec:
+                containers:
+                - name: nats
+                  image: nats:2.11-alpine
+                  ports:
+                  - containerPort: 4222
+                  readinessProbe:
+                    tcpSocket: {port: 4222}
+          ---
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: nats
+            namespace: project
+          spec:
+            selector: {app: nats}
+            ports:
+            - port: 4222
+          EOF
+          kubectl apply -f broadcaster/manifests/nats.yaml
+          kubectl -n project rollout status deploy/nats --timeout=180s
+          cat > broadcaster/index.js <<'EOF'
+          const http=require('node:http');const {connect,StringCodec}=require('nats');
+          async function main(){
+           const nc=await connect({servers:process.env.NATS_URL});const sc=StringCodec();
+           const sub=nc.subscribe('todos.events',{queue:'todo-broadcasters'});await nc.flush();
+           http.createServer((req,res)=>res.end('ready')).listen(8080,'0.0.0.0');
+           for await(const m of sub){
+            const event=JSON.parse(sc.decode(m.data)); const payload={user:'bot',message:'Todo '+event.action+': '+event.todo.text,eventId:event.id};
+            try{if(process.env.WEBHOOK_URL){const r=await fetch(process.env.WEBHOOK_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error(r.status);}console.log(JSON.stringify(payload));}catch(e){console.error(e.message);}
+           }
+          }main().catch(e=>{console.error(e);process.exit(1)});
+          EOF
+          cat > broadcaster/package.json <<'EOF'
+          {"name":"todo-broadcaster","version":"1.0.0","private":true,"dependencies":{"nats":"2.29.3"}}
+          EOF
+          cat > broadcaster/Dockerfile <<'EOF'
+          FROM node:22-alpine
+          WORKDIR /app
+          COPY package*.json ./
+          RUN npm ci --omit=dev
+          COPY index.js .
+          USER node
+          CMD ["node","index.js"]
+          EOF
+          (cd broadcaster && npm install --package-lock-only --ignore-scripts)
+          cat > broadcaster/manifests/deployment.yaml <<'EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: broadcaster
+            namespace: project
+          spec:
+            replicas: 6
+            selector:
+              matchLabels: {app: broadcaster}
+            template:
+              metadata:
+                labels: {app: broadcaster}
+              spec:
+                containers:
+                - name: broadcaster
+                  image: broadcaster:4.6
+                  imagePullPolicy: IfNotPresent
+                  env:
+                  - name: NATS_URL
+                    value: nats://nats:4222
+                  - name: WEBHOOK_URL
+                    valueFrom:
+                      configMapKeyRef: {name: broadcaster-config, key: WEBHOOK_URL}
+                  readinessProbe:
+                    tcpSocket: {port: 8080}
+          EOF
+          # Real HTTP receiver outside Kubernetes in the isolated Docker network.
+          cat > /tmp/receiver.js <<'EOF'
+          const http=require('node:http');
+          http.createServer(async(req,res)=>{let body='';for await(const c of req)body+=c;const v=JSON.parse(body);console.log(JSON.stringify(v));res.end('received');}).listen(9000,'0.0.0.0');
+          EOF
+          docker run --name dwk-webhook --network k3d-dwk -d -v /tmp/receiver.js:/app.js:ro node:22-alpine node /app.js
+          IP=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' dwk-webhook)
+          kubectl -n project create configmap broadcaster-config --from-literal=WEBHOOK_URL="http://$IP:9000"
+          docker build -t broadcaster:4.6 broadcaster
+          k3d image import broadcaster:4.6 -c dwk
+          kubectl apply -f broadcaster/manifests/deployment.yaml
+          kubectl -n project rollout status deploy/broadcaster --timeout=180s
+          (cd todo-backend && npm install --save-exact nats@2.29.3 --ignore-scripts)
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+          p=Path('todo-backend/index.js');s=p.read_text();s="const {connect,StringCodec}=require('nats');const {randomUUID}=require('node:crypto');let nc;const sc=StringCodec();async function publish(action,todo){nc.publish('todos.events',sc.encode(JSON.stringify({id:randomUUID(),action,todo})));await nc.flush();}\n"+s
+          s=s.replace('async function start(){','async function start(){nc=await connect({servers:process.env.NATS_URL});')
+          assert 'return r.rowCount?send(res,200,r.rows[0])' in s
+          s=s.replace('return r.rowCount?send(res,200,r.rows[0])','if(r.rowCount)await publish(\'updated\',r.rows[0]);return r.rowCount?send(res,200,r.rows[0])')
+          assert 'send(res,201,r.rows[0])' in s
+          s=s.replace('send(res,201,r.rows[0])',"await publish('created',r.rows[0]);send(res,201,r.rows[0])")
+          p.write_text(s)
+          p=Path('todo-backend/manifests/deployment.yaml');d=yaml.safe_load(p.read_text());c=d['spec']['template']['spec']['containers'][0];c['image']='todo-backend:4.6';c['env'].append({'name':'NATS_URL','value':'nats://nats:4222'});p.write_text(yaml.safe_dump(d,sort_keys=False))
+          PY
+          docker build -t todo-backend:4.6 todo-backend
+          k3d image import todo-backend:4.6 -c dwk
+          kubectl apply -f todo-backend/manifests
+          kubectl -n project rollout status deploy/todo-backend --timeout=180s
+          kubectl -n project exec deploy/todo-backend -- node -e 'async function run(){const url="http://127.0.0.1:8080/todos";for(let i=0;i<5;i++){const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:"Task "+i})});if(!r.ok)throw Error(r.status);const t=await r.json();const p=await fetch(url+"/"+t.id,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({done:true})});if(!p.ok)throw Error(p.status);}}run().catch(e=>{console.error(e);process.exit(1)})'
+          for i in $(seq 1 30); do docker logs dwk-webhook > /tmp/messages.jsonl; if [ "$(wc -l </tmp/messages.jsonl)" -ge 10 ]; then break; fi; [ "$i" -lt 30 ] || exit 1; sleep 1; done
+          jq -s -e 'length==10 and (map(.eventId)|unique|length)==10' /tmp/messages.jsonl
+          cp /tmp/messages.jsonl broadcaster/verified-messages.jsonl
+          kubectl -n project get pods -l app=broadcaster | tee broadcaster/replicas.txt
+          cat > broadcaster/README.md <<'EOF'
+          # Exercise 4.6 – Generic webhook broadcaster
+          The Todo backend publishes events to NATS; six queue-group subscribers compete for each message so it is delivered once. Configure the WEBHOOK_URL key in broadcaster-config to a real generic HTTP endpoint. For verification the receiver runs as a separate Docker service outside the Kubernetes cluster, not a public chat service, keeping testing private and cost-free. verified-messages.jsonl is the receiver's actual output from five creates and five updates.
+          EOF
+          printf '\n- [4.6 — NATS and six-replica broadcaster](https://github.com/%s/tree/4.6/broadcaster) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
+          git add broadcaster todo-backend README.md; git commit -m 'Exercise 4.6: NATS queue group with six broadcasters'; git push origin HEAD:main
+          gh release create 4.6 --target "$(git rev-parse HEAD)" --title 4.6 --notes "Generic external HTTP receiver verified locally: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          
+      - name: Cleanup
+        if: always()
+        run: |
+          docker rm -f dwk-webhook || true
+          k3d cluster delete dwk
