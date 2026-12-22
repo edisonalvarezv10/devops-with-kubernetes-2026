@@ -1,0 +1,145 @@
+name: Local Grafana and Loki observability
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: course-releases
+  cancel-in-progress: false
+jobs:
+  labs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Start k3d cluster
+        run: |
+          curl -fsSL https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64 -o /tmp/k3d
+          sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
+          mkdir -p /tmp/dwk-share /tmp/dwk-todo
+          chmod 0777 /tmp/dwk-share /tmp/dwk-todo
+          k3d cluster create dwk -a 2 --wait -p '8081:80@loadbalancer' --volume /tmp/dwk-share:/mnt/dwk-shared@all --volume /tmp/dwk-todo:/mnt/dwk-todo@all
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: Verify 2.10 in Grafana
+        run: |
+          set -euo pipefail
+          mkdir -p monitoring
+          cat > monitoring/loki-values.yaml <<'EOF'
+          deploymentMode: SingleBinary
+          singleBinary:
+            replicas: 1
+          backend:
+            replicas: 0
+          read:
+            replicas: 0
+          write:
+            replicas: 0
+          loki:
+            commonConfig:
+              replication_factor: 1
+            storage:
+              type: filesystem
+            useTestSchema: true
+          chunksCache:
+            enabled: false
+          resultsCache:
+            enabled: false
+          EOF
+          cat > monitoring/config.alloy <<'EOF'
+          discovery.kubernetes "pods" {
+            role = "pod"
+            namespaces { names = ["project"] }
+          }
+          discovery.relabel "logs" {
+            targets = discovery.kubernetes.pods.targets
+            rule {
+              source_labels = ["__meta_kubernetes_namespace"]
+              target_label = "namespace"
+            }
+            rule {
+              source_labels = ["__meta_kubernetes_pod_name"]
+              target_label = "pod"
+            }
+            rule {
+              source_labels = ["__meta_kubernetes_pod_container_name"]
+              target_label = "container"
+            }
+          }
+          loki.source.kubernetes "logs" {
+            targets = discovery.relabel.logs.output
+            forward_to = [loki.write.local.receiver]
+          }
+          loki.write "local" {
+            endpoint {
+              url = "http://loki-gateway.monitoring.svc.cluster.local/loki/api/v1/push"
+              tenant_id = "1"
+            }
+          }
+          EOF
+          cat > monitoring/grafana-values.yaml <<'EOF'
+          datasources:
+            datasources.yaml:
+              apiVersion: 1
+              datasources:
+              - name: Loki
+                uid: loki
+                type: loki
+                access: proxy
+                isDefault: true
+                url: http://loki-gateway.monitoring.svc.cluster.local
+                jsonData:
+                  httpHeaderName1: X-Scope-OrgID
+                secureJsonData:
+                  httpHeaderValue1: "1"
+          EOF
+          kubectl apply -f todo-app/namespace.yaml
+          kubectl -n project create secret generic postgres-auth --from-literal=POSTGRES_USER=app --from-literal=POSTGRES_DB=app --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          kubectl apply -f todo-backend/database/postgres.yaml
+          kubectl -n project rollout status statefulset/postgres --timeout=240s
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+          p=Path('todo-backend/index.js');s=p.read_text();old="if(typeof text!=='string'||!text.trim())return send(res,400,{error:'Text required'});"
+          assert old in s, 'Todo validation insertion point missing'
+          s=s.replace(old,"if(typeof text!=='string'||!text.trim()){console.log(JSON.stringify({event:'todo_request',accepted:false,reason:'Text required',text}));return send(res,400,{error:'Text required'});}if([...text].length>140){console.log(JSON.stringify({event:'todo_request',accepted:false,reason:'Maximum 140 characters',text}));return send(res,400,{error:'Maximum 140 characters'});}console.log(JSON.stringify({event:'todo_request',accepted:true,text}));")
+          p.write_text(s)
+          p=Path('todo-backend/manifests/deployment.yaml');d=yaml.safe_load(p.read_text());d['spec']['template']['spec']['containers'][0]['image']='todo-backend:2.10';p.write_text(yaml.safe_dump(d,sort_keys=False))
+          PY
+          helm repo add grafana https://grafana.github.io/helm-charts
+          helm repo update
+          helm upgrade --install loki grafana/loki -n monitoring --create-namespace -f monitoring/loki-values.yaml --wait --timeout 5m
+          helm upgrade --install alloy grafana/alloy -n monitoring --set controller.type=deployment --set-file alloy.configMap.content=monitoring/config.alloy --wait --timeout 5m
+          helm upgrade --install grafana grafana/grafana -n monitoring -f monitoring/grafana-values.yaml --wait --timeout 5m
+          docker build -t todo-backend:2.10 todo-backend
+          k3d image import todo-backend:2.10 -c dwk
+          kubectl apply -f todo-backend/manifests
+          kubectl -n project rollout status deploy/todo-backend --timeout=180s
+          kubectl -n project exec deploy/todo-backend -- node -e 'async function run(){let base="http://127.0.0.1:8080/todos";for(let [text,expected] of [["Valid monitored todo",201],["x".repeat(141),400]]){const r=await fetch(base,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text})});console.log(r.status,await r.text());if(r.status!==expected)throw Error("unexpected status")}}run().catch(e=>{console.error(e);process.exit(1)})'
+          kubectl -n project logs deployment/todo-backend | grep 'Maximum 140 characters'
+          kubectl -n monitoring port-forward svc/grafana 3000:80 > /tmp/grafana-forward.log 2>&1 &
+          PASSWORD=$(kubectl -n monitoring get secret grafana -o jsonpath='{.data.admin-password}' | base64 -d)
+          for i in $(seq 1 90); do
+            if curl -fsSG --user "admin:$PASSWORD" --data-urlencode 'query={namespace="project"} |= "Maximum 140 characters"' --data-urlencode 'limit=20' http://127.0.0.1:3000/api/datasources/proxy/uid/loki/loki/api/v1/query_range > /tmp/loki-result.json && jq -e '.data.result|length>0' /tmp/loki-result.json; then break; fi
+            if [ "$i" -eq 90 ]; then kubectl -n monitoring logs deploy/alloy --tail=100; exit 1; fi
+            sleep 2
+          done
+          cp /tmp/loki-result.json monitoring/grafana-query-result.json
+          cat > monitoring/README.md <<'EOF'
+          # Todo observability (2.10)
+          Loki stores logs, Alloy tails Kubernetes pod logs using the Kubernetes API, and Grafana exposes Loki through its provisioned data source. Use the Helm chart values and Alloy configuration in this directory (see workflow local-observability.yml). Port-forward service grafana in monitoring, open Explore and query {namespace="project"} |= "Maximum 140 characters". The JSON result in this directory was obtained from Grafana's datasource proxy after a 141-character test request was actually rejected. No Google Cloud resources are used.
+          EOF
+          printf '\n- [2.10 — Todo validation and Grafana/Loki logging](https://github.com/%s/tree/2.10/monitoring) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
+          git add monitoring todo-backend README.md
+          git commit -m 'Exercise 2.10: validate Todo request logs through Grafana'
+          git pull --rebase origin main
+          git push origin HEAD:main
+          gh release create 2.10 --target "$(git rev-parse HEAD)" --title 2.10 --notes "Grafana datasource verification: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          
+      - name: Cleanup
+        if: always()
+        run: k3d cluster delete dwk
