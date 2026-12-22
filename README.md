@@ -5,3 +5,5 @@ Course laboratory and Kubernetes manifests. Implementations and integration test
 ## Exercises
 
 - [1.1 — Log output](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/1.1/log-output) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50974635613)
+
+- [1.2 — Todo server](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/1.2/todo-app) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50975313556)

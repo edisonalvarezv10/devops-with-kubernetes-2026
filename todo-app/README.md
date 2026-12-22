@@ -1,0 +1,10 @@
+# Todo app
+
+The Node.js HTTP server listens on PORT (default 8080). Run locally with node index.js or build the Docker image and import it into a running k3d cluster.
+
+    docker build -t todo-app:1.2 .
+    k3d image import todo-app:1.2 -c dwk
+    kubectl create deployment todo-app --image=todo-app:1.2
+    kubectl set env deployment/todo-app PORT=8080
+    kubectl rollout status deployment/todo-app
+    kubectl logs deployment/todo-app
