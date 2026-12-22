@@ -17,3 +17,7 @@ The Node.js HTTP server listens on PORT (default 8080). Run locally with node in
 ## Port forwarding (1.5)
 
 Build/import todo-app:1.5, apply manifests and run kubectl port-forward deployment/todo-app 8080:8080, then open http://localhost:8080 .
+
+## NodePort (1.6)
+
+Create k3d with -p "8082:30080@server:0" and apply the service manifest. Visit http://localhost:8082 .
