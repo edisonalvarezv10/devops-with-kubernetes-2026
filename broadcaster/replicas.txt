@@ -1,0 +1,7 @@
+NAME                           READY   STATUS    RESTARTS   AGE
+broadcaster-57bc56b958-6ppsz   1/1     Running   0          22s
+broadcaster-57bc56b958-8tnsr   1/1     Running   0          22s
+broadcaster-57bc56b958-bktmf   1/1     Running   0          22s
+broadcaster-57bc56b958-f876f   1/1     Running   0          22s
+broadcaster-57bc56b958-fjgj7   1/1     Running   0          22s
+broadcaster-57bc56b958-v2rjk   1/1     Running   0          22s

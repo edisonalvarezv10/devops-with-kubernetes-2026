@@ -1,0 +1,2 @@
+# Exercise 4.6 – Generic webhook broadcaster
+The Todo backend publishes events to NATS; six queue-group subscribers compete for each message so it is delivered once. Configure the WEBHOOK_URL key in broadcaster-config to a real generic HTTP endpoint. For verification the receiver runs as a separate Docker service outside the Kubernetes cluster, not a public chat service, keeping testing private and cost-free. verified-messages.jsonl is the receiver's actual output from five creates and five updates.

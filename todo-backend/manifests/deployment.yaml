@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
       - name: todo-backend
-        image: todo-backend:2.10
+        image: todo-backend:4.6
         imagePullPolicy: IfNotPresent
         env:
         - name: PORT
@@ -39,6 +39,8 @@ spec:
             secretKeyRef:
               name: postgres-auth
               key: POSTGRES_DB
+        - name: NATS_URL
+          value: nats://nats:4222
         ports:
         - containerPort: 8080
         readinessProbe:
