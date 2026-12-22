@@ -12,12 +12,26 @@ spec:
       labels:
         app: log-output
     spec:
+      securityContext:
+        fsGroup: 1000
+      volumes:
+        - name: data
+          emptyDir: {}
       containers:
-        - name: log-output
-          image: log-output:1.7
+        - name: writer
+          image: log-output:1.10
           imagePullPolicy: IfNotPresent
-          env:
-            - name: PORT
-              value: "8080"
+          command: ["node", "writer.js"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+        - name: reader
+          image: log-output:1.10
+          imagePullPolicy: IfNotPresent
+          command: ["node", "reader.js"]
           ports:
             - containerPort: 8080
+          volumeMounts:
+            - name: data
+              mountPath: /data
+              readOnly: true

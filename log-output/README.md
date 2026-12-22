@@ -30,3 +30,7 @@ Build/import log-output:1.7; cluster mapping -p "8081:80@loadbalancer"; kubectl 
 ## Shared ingress (1.9)
 
 Apply both log-output and ping-pong manifests. Routes: /log for status, /pingpong for the counter, / for Todo.
+
+## Two containers (1.10)
+
+Build/import log-output:1.10, apply manifests. The writer and reader exchange status using an emptyDir volume.
