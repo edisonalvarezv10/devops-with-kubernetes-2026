@@ -1,0 +1,18 @@
+# Log output
+
+Generates a UUID once on startup, then prints it with an ISO 8601 UTC timestamp every five seconds. A restart generates a new UUID.
+
+## Exercise 1.1
+
+From this directory, build and deploy to a disposable k3d cluster:
+
+```sh
+docker build -t log-output:1.1 .
+k3d cluster create dwk -a 2
+k3d image import log-output:1.1 -c dwk
+kubectl create deployment log-output --image=log-output:1.1
+kubectl rollout status deployment/log-output
+kubectl logs deployment/log-output --follow
+```
+
+The UUID should remain constant across log entries.
