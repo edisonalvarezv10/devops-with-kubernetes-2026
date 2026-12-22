@@ -1,0 +1,4 @@
+NAME                            CPU_REQUEST   MEM_REQUEST   CPU_LIMIT   MEM_LIMIT
+postgres-0                      100m          128Mi         500m        512Mi
+todo-app-b85f6d7f-z5pqn         50m           64Mi          250m        256Mi
+todo-backend-6fb4f4db8d-5ggqv   50m           64Mi          250m        256Mi

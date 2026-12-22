@@ -14,34 +14,41 @@ spec:
         app: todo-backend
     spec:
       containers:
-        - name: todo-backend
-          image: todo-backend:2.8
-          imagePullPolicy: IfNotPresent
-          env:
-            - name: PORT
-              value: "8080"
-            - name: PGHOST
-              value: postgres
-            - name: PGPORT
-              value: "5432"
-            - name: PGUSER
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-auth
-                  key: POSTGRES_USER
-            - name: PGPASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-auth
-                  key: POSTGRES_PASSWORD
-            - name: PGDATABASE
-              valueFrom:
-                secretKeyRef:
-                  name: postgres-auth
-                  key: POSTGRES_DB
-          ports:
-            - containerPort: 8080
-          readinessProbe:
-            tcpSocket:
-              port: 8080
-            periodSeconds: 2
+      - name: todo-backend
+        image: todo-backend:2.8
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: PORT
+          value: '8080'
+        - name: PGHOST
+          value: postgres
+        - name: PGPORT
+          value: '5432'
+        - name: PGUSER
+          valueFrom:
+            secretKeyRef:
+              name: postgres-auth
+              key: POSTGRES_USER
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: postgres-auth
+              key: POSTGRES_PASSWORD
+        - name: PGDATABASE
+          valueFrom:
+            secretKeyRef:
+              name: postgres-auth
+              key: POSTGRES_DB
+        ports:
+        - containerPort: 8080
+        readinessProbe:
+          tcpSocket:
+            port: 8080
+          periodSeconds: 2
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 256Mi

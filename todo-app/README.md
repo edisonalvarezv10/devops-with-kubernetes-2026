@@ -43,3 +43,6 @@ Create a dedicated cache directory, mount it at /mnt/dwk-todo on each k3d node, 
 For the small course project, a self-managed single replica is suitable for learning and local free labs but is not a high-availability production design. For an application requiring strong availability with a small operations team, Cloud SQL is preferable if its budget permits. Exact costs depend on region, instance configuration, storage, traffic and retention.
 
 Reference: https://cloud.google.com/sql/docs/postgres/backup-recovery and https://www.postgresql.org/docs/current/backup.html
+
+## Resource requests and limits
+The project runs in a temporary local k3d cluster, with CPU and memory requests and limits for all three workloads. See evidence/resources.txt for declared values. No GKE deployment was performed.

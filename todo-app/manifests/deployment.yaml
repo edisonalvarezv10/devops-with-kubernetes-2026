@@ -16,22 +16,29 @@ spec:
       securityContext:
         fsGroup: 1000
       volumes:
-        - name: persistent
-          persistentVolumeClaim:
-            claimName: todo-cache
+      - name: persistent
+        persistentVolumeClaim:
+          claimName: todo-cache
       containers:
-        - name: todo-app
-          image: todo-app:2.6
-          imagePullPolicy: IfNotPresent
-          envFrom:
-            - configMapRef:
-                name: todo-config
-          ports:
-            - containerPort: 8080
-          readinessProbe:
-            tcpSocket:
-              port: 8080
-            periodSeconds: 2
-          volumeMounts:
-            - name: persistent
-              mountPath: /cache
+      - name: todo-app
+        image: todo-app:2.6
+        imagePullPolicy: IfNotPresent
+        envFrom:
+        - configMapRef:
+            name: todo-config
+        ports:
+        - containerPort: 8080
+        readinessProbe:
+          tcpSocket:
+            port: 8080
+          periodSeconds: 2
+        volumeMounts:
+        - name: persistent
+          mountPath: /cache
+        resources:
+          requests:
+            cpu: 50m
+            memory: 64Mi
+          limits:
+            cpu: 250m
+            memory: 256Mi
