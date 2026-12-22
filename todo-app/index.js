@@ -15,7 +15,7 @@ async function image() {
   if (!pending) pending = refresh().finally(() => { pending = undefined; });
   try { return await pending; } catch (e) { try { return await fs.readFile(cache); } catch { throw e; } }
 }
-const page = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Todo app</title><body><h1>Todo app</h1><img src="/image" alt="Daily inspiration" width="480"><p>Kubernetes project</p></body></html>';
+const page = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Todo app</title><body><h1>Todo app</h1><img src="/image" alt="Daily inspiration" width="480"><form onsubmit="return false"><label>New todo <input name="todo" maxlength="140" required></label><button type="submit">Send</button></form><ul><li>Learn Kubernetes</li><li>Deploy the todo application</li><li>Review cluster logs</li></ul></body></html>';
 http.createServer(async (req,res) => {
   try {
     if (req.method === 'GET' && req.url === '/') { res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}); return res.end(page); }
