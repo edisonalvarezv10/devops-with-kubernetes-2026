@@ -26,3 +26,7 @@ The UUID should remain constant across log entries.
 ## Ingress (1.7)
 
 Build/import log-output:1.7; cluster mapping -p "8081:80@loadbalancer"; kubectl apply -f manifests; visit http://localhost:8081 .
+
+## Shared ingress (1.9)
+
+Apply both log-output and ping-pong manifests. Routes: /log for status, /pingpong for the counter, / for Todo.
