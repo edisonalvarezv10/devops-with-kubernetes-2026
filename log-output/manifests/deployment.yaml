@@ -18,18 +18,30 @@ spec:
       volumes:
         - name: data
           emptyDir: {}
+        - name: config
+          configMap:
+            name: log-output-config
+            items:
+              - key: information.txt
+                path: information.txt
       containers:
         - name: writer
-          image: log-output:2.1
+          image: log-output:2.5
           imagePullPolicy: IfNotPresent
           command: ["node", "writer.js"]
           volumeMounts:
             - name: data
               mountPath: /data
         - name: reader
-          image: log-output:2.1
+          image: log-output:2.5
           imagePullPolicy: IfNotPresent
           command: ["node", "reader.js"]
+          env:
+            - name: MESSAGE
+              valueFrom:
+                configMapKeyRef:
+                  name: log-output-config
+                  key: MESSAGE
           ports:
             - containerPort: 8080
           readinessProbe:
@@ -39,4 +51,7 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+              readOnly: true
+            - name: config
+              mountPath: /config
               readOnly: true

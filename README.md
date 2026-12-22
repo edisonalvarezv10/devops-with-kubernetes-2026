@@ -37,3 +37,5 @@ Course laboratory and Kubernetes manifests. Implementations and integration test
 - [2.3 — Exercises namespace](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/2.3/log-output) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50977687355)
 
 - [2.4 — Project namespace](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/2.4/todo-app) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50977687355)
+
+- [2.5 — Mounted ConfigMap and environment variable](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/2.5/log-output) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50978259343)
