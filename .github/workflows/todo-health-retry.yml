@@ -1,0 +1,105 @@
+name: Retry Todo health and update flow
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/todo-health-retry.yml']
+permissions:
+  contents: write
+concurrency:
+  group: course-releases
+  cancel-in-progress: false
+jobs:
+  labs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Start k3d cluster
+        run: |
+          curl -fsSL https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64 -o /tmp/k3d
+          sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
+          mkdir -p /tmp/dwk-share /tmp/dwk-todo
+          chmod 0777 /tmp/dwk-share /tmp/dwk-todo
+          k3d cluster create dwk -a 2 --wait -p '8081:80@loadbalancer' --volume /tmp/dwk-share:/mnt/dwk-shared@all --volume /tmp/dwk-todo:/mnt/dwk-todo@all
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+      - name: Verify 4.2 and 4.5
+        run: |
+          set -euo pipefail
+          release() {
+            local tag="$1" app="$2" label="$3"
+            printf '\n- [%s — %s](https://github.com/%s/tree/%s/%s) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$tag" "$label" "$GITHUB_REPOSITORY" "$tag" "$app" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
+            git add -A
+            git commit -m "Exercise $tag: $label"
+            git push origin HEAD:main
+            gh release create "$tag" --target "$(git rev-parse HEAD)" --title "$tag" --notes "Verified in local k3d: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          }
+          import_image() { docker build -t "$1" "$2"; k3d image import "$1" -c dwk; }
+          secret() { kubectl -n "$1" create secret generic postgres-auth --from-literal=POSTGRES_USER=app --from-literal=POSTGRES_DB=app --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)"; }
+          # Project health: backend readiness checks actual SQL; frontend readiness checks backend.
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('todo-backend/index.js'); s=p.read_text(); s=s.replace("try{if(req.url!=='/todos')", "try{if(req.url==='/healthz'){await pool.query('SELECT 1');return send(res,200,{status:'ok'});}if(req.url!=='/todos')"); p.write_text(s)
+          p=Path('todo-app/index.js'); s=p.read_text(); s=s.replace('let pending;', 'let pending; let healthy=true;')
+          s=s.replace('<ul id="todos"></ul>', '<button id="breakApp">Break app</button><ul id="todos"></ul>')
+          s=s.replace('load().catch(console.error);', 'document.getElementById("breakApp").onclick=async()=>{await fetch("/break",{method:"POST"});document.body.textContent="App unavailable, waiting for restart";};load().catch(console.error);')
+          import re
+          health="""if(req.url==='/livez'){res.writeHead(healthy?200:500);return res.end(healthy?'ok':'broken');} if(req.url==='/break'&&req.method==='POST'){healthy=false;res.writeHead(200);return res.end('broken');} if(!healthy){res.writeHead(503);return res.end('Unavailable');} if(req.url==='/healthz'){try{const check=await fetch('http://todo-backend:8080/healthz',{signal:AbortSignal.timeout(2000)});res.writeHead(check.ok?200:503);return res.end('health');}catch(e){console.error(e.message);res.writeHead(503);return res.end('Database unavailable');}}"""
+          s,n=re.subn(r'http\.createServer\(\s*async\s*\(\s*req\s*,\s*res\s*\)\s*=>\s*\{',lambda m:m.group(0)+health,s,count=1)
+          assert n==1, 'Frontend server pattern missing'
+          assert 'let healthy=true' in s
+          
+          p.write_text(s)
+          PY
+          python - <<'PY'
+          import yaml
+          from pathlib import Path
+          for app in ['todo-app','todo-backend']:
+              p=Path(app+'/manifests/deployment.yaml'); d=yaml.safe_load(p.read_text()); c=d['spec']['template']['spec']['containers'][0]; c['image']=app+':4.2'; c['readinessProbe']={'httpGet':{'path':'/healthz','port':8080},'periodSeconds':3,'timeoutSeconds':4}
+              if app=='todo-app': c['livenessProbe']={'httpGet':{'path':'/livez','port':8080},'periodSeconds':3,'failureThreshold':2,'initialDelaySeconds':5}
+              p.write_text(yaml.safe_dump(d,sort_keys=False))
+          PY
+          kubectl apply -f todo-app/namespace.yaml
+          secret project
+          kubectl apply -f todo-backend/database/postgres.yaml
+          kubectl -n project rollout status statefulset/postgres --timeout=240s
+          import_image todo-app:4.2 todo-app
+          import_image todo-backend:4.2 todo-backend
+          kubectl apply -f todo-backend/manifests -f todo-app/manifests
+          kubectl -n project rollout status deployment/todo-backend --timeout=180s
+          kubectl -n project rollout status deployment/todo-app --timeout=120s || { kubectl -n project describe pods -l app=todo-app; kubectl -n project logs deployment/todo-app; exit 1; }
+          kubectl -n project exec deploy/todo-app -- node -e 'fetch("http://localhost:8080/break",{method:"POST"}).then(r=>{if(!r.ok)throw Error(r.status);return r.text()}).then(console.log).catch(e=>{console.error(e);process.exit(1)})'
+          for i in $(seq 1 60); do
+            if kubectl -n project get pod -l app=todo-app -o json | jq -e '.items[0].status.containerStatuses[0] | .restartCount>=1 and .ready==true'; then break; fi
+            [ "$i" -lt 60 ] || exit 1
+            sleep 2
+          done
+          kubectl -n project exec deploy/todo-app -- node -e 'fetch("http://localhost:8080/healthz").then(r=>{if(!r.ok)throw Error(r.status);console.log("Ready again")}).catch(e=>{console.error(e);process.exit(1)})'
+          mkdir -p todo-app/evidence
+          kubectl -n project get pods | tee todo-app/evidence/recovery.txt
+          release 4.2 todo-app 'Health endpoints, break button and automatic restart'
+          # Done field and PUT endpoint.
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('todo-backend/index.js'); s=p.read_text(); s=s.replace("http.createServer(async(req,res)","await pool.query('ALTER TABLE todos ADD COLUMN IF NOT EXISTS done BOOLEAN NOT NULL DEFAULT FALSE');http.createServer(async(req,res)")
+          s=s.replace("if(req.url!=='/todos')", "if(req.method==='PUT'&&/^\\/todos\\/\\d+$/.test(req.url)){let body='';for await(const chunk of req){body+=chunk;if(body.length>65536)return send(res,413,{error:'Body too large'});}const {done}=JSON.parse(body);if(typeof done!=='boolean')return send(res,400,{error:'done must be boolean'});const r=await pool.query('UPDATE todos SET done=$1 WHERE id=$2 RETURNING id,text,done',[done,req.url.split('/').pop()]);return r.rowCount?send(res,200,r.rows[0]):send(res,404,{error:'Not found'});}if(req.url!=='/todos')")
+          s=s.replace('SELECT id,text FROM todos','SELECT id,text,done FROM todos').replace('RETURNING id,text\'','RETURNING id,text,done\'');p.write_text(s)
+          p=Path('todo-app/index.js');s=p.read_text().replace('li.textContent=t.text;return li;', 'li.textContent=t.text+" ";if(t.done){li.style.textDecoration="line-through";}const b=document.createElement("button");b.textContent=t.done?"Undo":"Done";b.onclick=async()=>{const r=await fetch("/todos/"+t.id,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({done:!t.done})});if(r.ok)await load();};li.appendChild(b);return li;');p.write_text(s)
+          PY
+          sed -i 's/todo-backend:4.2/todo-backend:4.5/' todo-backend/manifests/deployment.yaml
+          sed -i 's/todo-app:4.2/todo-app:4.5/' todo-app/manifests/deployment.yaml
+          import_image todo-app:4.5 todo-app
+          import_image todo-backend:4.5 todo-backend
+          kubectl apply -f todo-backend/manifests -f todo-app/manifests
+          kubectl -n project rollout status deployment/todo-backend --timeout=180s
+          kubectl -n project rollout status deployment/todo-app --timeout=180s
+          kubectl -n project exec deploy/todo-backend -- node -e 'async function run(){const url="http://127.0.0.1:8080/todos";const post=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:"Verified completed task"})});if(post.status!==201)throw Error(post.status);const task=await post.json();const put=await fetch(url+"/"+task.id,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({done:true})});const updated=await put.json();if(!put.ok||!updated.done)throw Error(JSON.stringify(updated));const all=await(await fetch(url)).json();if(!all.some(t=>t.id===task.id&&t.done))throw Error("not persisted");console.log(updated);}run().catch(e=>{console.error(e);process.exit(1)})' | tee todo-app/evidence/done.txt
+          release 4.5 todo-app 'Persisted Done field and PUT update'
+          
+      - name: Cleanup
+        if: always()
+        run: k3d cluster delete dwk
