@@ -38,3 +38,7 @@ Build/import log-output:1.10, apply manifests. The writer and reader exchange st
 ## Persistent count (1.11)
 
 Apply storage/ping-data.yaml first; see storage README. Build/import log-output:1.11 and ping-pong:1.11. The reader accesses the count file read-only.
+
+## HTTP communication (2.1)
+
+The reader obtains the request count from http://ping-pong:8080/pongs without a shared persistent volume.

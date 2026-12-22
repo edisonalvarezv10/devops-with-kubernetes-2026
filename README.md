@@ -29,3 +29,5 @@ Course laboratory and Kubernetes manifests. Implementations and integration test
 - [1.12 — Persistent image cache](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/1.12/todo-app) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50977293766)
 
 - [1.13 — Todo form and sample tasks](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/1.13/todo-app) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50977293766)
+
+- [2.1 — Inter-pod HTTP communication](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/2.1/log-output) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/50977687355)
