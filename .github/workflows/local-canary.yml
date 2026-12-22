@@ -4,7 +4,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: course-releases
+  group: course-canary
   cancel-in-progress: false
 jobs:
   labs:
@@ -36,7 +36,28 @@ jobs:
           k3d image import ping-pong:4.1 ping-pong:4.4 -c dwk
           helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
           helm repo update
-          helm upgrade --install prom prometheus-community/prometheus -n monitoring --create-namespace --set alertmanager.enabled=false --set prometheus-pushgateway.enabled=false --set server.persistentVolume.enabled=false --wait --timeout 5m
+          kubectl create namespace monitoring
+          cat >/tmp/cpu-values.yaml <<'EOF'
+          extraScrapeConfigs: |
+            - job_name: kubelet-resource
+              scheme: https
+              bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+              tls_config:
+                ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+              kubernetes_sd_configs:
+              - role: node
+              relabel_configs:
+              - target_label: __address__
+                replacement: kubernetes.default.svc:443
+              - source_labels: [__meta_kubernetes_node_name]
+                regex: (.+)
+                target_label: __metrics_path__
+                replacement: /api/v1/nodes/$1/proxy/metrics/resource
+          EOF
+          kubectl create clusterrole course-node-metrics --verb=get,list,watch --resource=nodes,nodes/proxy,nodes/metrics
+          kubectl create clusterrolebinding course-node-metrics --clusterrole=course-node-metrics --serviceaccount=monitoring:prom-prometheus-server
+          helm upgrade --install prom prometheus-community/prometheus -n monitoring -f /tmp/cpu-values.yaml --set alertmanager.enabled=false --set prometheus-pushgateway.enabled=false --set server.persistentVolume.enabled=false --wait --timeout 5m
+          kubectl get --raw "/api/v1/nodes/$(kubectl get nodes -o jsonpath='{.items[0].metadata.name}')/proxy/metrics/resource" | head -30 || true
           kubectl create namespace argo-rollouts
           kubectl apply -n argo-rollouts -f https://github.com/argoproj/argo-rollouts/releases/download/v1.8.3/install.yaml
           kubectl -n argo-rollouts rollout status deploy/argo-rollouts --timeout=240s
@@ -60,7 +81,7 @@ jobs:
                 provider:
                   prometheus:
                     address: http://prom-prometheus-server.monitoring.svc.cluster.local
-                    query: sum(rate(container_cpu_usage_seconds_total{namespace="exercises",container!="",container!="POD"}[1m]))
+                    query: sum(rate(container_cpu_usage_seconds_total{job="kubelet-resource",namespace="exercises",container!=""}[1m]))
           EOF
           # The templated expression needs YAML quoting.
           sed -i "s/successCondition: .*/successCondition: 'len(result) == 1 \&\& result[0] < {{args.threshold}}'/" ping-pong/canary/analysis.yaml
@@ -81,7 +102,7 @@ jobs:
             sleep 3
           done
           kubectl -n monitoring port-forward svc/prom-prometheus-server 9090:80 >/tmp/prom-canary.log 2>&1 &
-          QUERY='sum(rate(container_cpu_usage_seconds_total{namespace="exercises",container!="",container!="POD"}[1m]))'
+          QUERY='sum(rate(container_cpu_usage_seconds_total{job="kubelet-resource",namespace="exercises",container!=""}[1m]))'
           for i in $(seq 1 90); do
             if curl -fsSG --data-urlencode "query=$QUERY" http://127.0.0.1:9090/api/v1/query > /tmp/cpu.json && jq -e '.data.result | length == 1' /tmp/cpu.json; then break; fi
             [ "$i" -lt 90 ] || exit 1
