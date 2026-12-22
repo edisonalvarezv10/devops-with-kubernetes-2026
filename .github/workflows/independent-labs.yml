@@ -1,0 +1,423 @@
+name: Independent labs 3.9 5.1 5.4 and monitoring 2.10
+on: workflow_dispatch
+permissions:
+  contents: write
+concurrency:
+  group: course-releases
+  cancel-in-progress: false
+jobs:
+  labs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install k3d and start ephemeral cluster
+        run: |
+          curl -fsSL https://github.com/k3d-io/k3d/releases/download/v5.8.3/k3d-linux-amd64 -o /tmp/k3d
+          sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
+          mkdir -p /tmp/dwk-share /tmp/dwk-todo
+          chmod 0777 /tmp/dwk-share /tmp/dwk-todo
+          k3d cluster create dwk -a 2 --wait -p "8081:80@loadbalancer" --volume /tmp/dwk-share:/mnt/dwk-shared@all --volume /tmp/dwk-todo:/mnt/dwk-todo@all
+      - name: Test and release each exercise
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          release() {
+            tag="$1"; app="$2"; label="$3"
+            if gh release view "$tag" >/dev/null 2>&1; then echo "Release $tag already exists; stopping to avoid overwriting it"; exit 1; fi
+            printf '\n- [%s — %s](https://github.com/%s/tree/%s/%s) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$tag" "$label" "$GITHUB_REPOSITORY" "$tag" "$app" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
+            git add -A
+            git commit -m "Exercise $tag: $label"
+            git push origin HEAD:main
+            gh release create "$tag" --target "$(git rev-parse HEAD)" --title "$tag" --notes "$label; Kubernetes verification: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          }
+          import_image() { docker build -t "$1" "$2"; k3d image import "$1" -c dwk; }
+          rollout() { kubectl rollout status "deployment/$1" --timeout=180s; }
+          fetch() { curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "$1"; }
+          # 3.9 independent theory
+          mkdir -p "$(dirname 'todo-app/database-comparison.md')"
+          cat > 'todo-app/database-comparison.md' <<'FILE_EOF'
+          # 3.9 — DBaaS versus self-managed PostgreSQL
+          
+          | Dimension | Cloud SQL for PostgreSQL (DBaaS) | PostgreSQL StatefulSet (DIY) |
+          |---|---|---|
+          | Initial operation | Provision instance, choose region/version/tier/network and configure authentication and application connectivity. | Write StatefulSet, Service, PVC, Secrets, readiness checks, storage class and establish initialization. |
+          | Costs | Managed instance compute, disk, backup storage and networking; high availability and replicas add cost. Less engineering effort. | Kubernetes node capacity, persistent disks, snapshots and networking; sharing a cluster can reduce incremental cost, but engineering time is needed. |
+          | Maintenance | Provider maintains platform and offers controlled upgrades, health monitoring, automated backups and recovery capabilities; team remains responsible for schema, query tuning and access. | Team owns OS/image updates, PostgreSQL upgrades, availability, alerting, disaster recovery, security and storage lifecycle. |
+          | Backups | Automated scheduled backups and optionally point-in-time recovery using transaction logs; restoration can be initiated via console or API. Storage, retention and restore testing still matter. | Schedule pg_dump for logical restores, use physical backups/WAL archiving for PITR, store encrypted backups outside the cluster, manage retention and regularly test restores. |
+          | Portability | Provider-specific operational API but standard PostgreSQL protocol. | Highly portable Kubernetes declarations, greater control over the database configuration. |
+          
+          For the small course project, a self-managed single replica is suitable for learning and local free labs but is not a high-availability production design. For an application requiring strong availability with a small operations team, Cloud SQL is preferable if its budget permits. Exact costs depend on region, instance configuration, storage, traffic and retention.
+          
+          Reference: https://cloud.google.com/sql/docs/postgres/backup-recovery and https://www.postgresql.org/docs/current/backup.html
+          FILE_EOF
+          printf '\n' >> todo-app/README.md
+          cat todo-app/database-comparison.md >> todo-app/README.md
+          release 3.9 todo-app 'DBaaS versus self-managed PostgreSQL comparison'
+          # Independent CRD/controller (5.1)
+          kubectl apply -f log-output/namespace.yaml
+          mkdir -p "$(dirname 'dummysite/crd.yaml')"
+          cat > 'dummysite/crd.yaml' <<'FILE_EOF'
+          apiVersion: apiextensions.k8s.io/v1
+          kind: CustomResourceDefinition
+          metadata:
+            name: dummysites.dwk.example
+          spec:
+            group: dwk.example
+            scope: Namespaced
+            names:
+              plural: dummysites
+              singular: dummysite
+              kind: DummySite
+              shortNames: [ds]
+            versions:
+              - name: v1
+                served: true
+                storage: true
+                schema:
+                  openAPIV3Schema:
+                    type: object
+                    required: [spec]
+                    properties:
+                      spec:
+                        type: object
+                        required: [website_url]
+                        properties:
+                          website_url:
+                            type: string
+                            pattern: '^https?://.+'
+          FILE_EOF
+          mkdir -p "$(dirname 'dummysite/index.js')"
+          cat > 'dummysite/index.js' <<'FILE_EOF'
+          const https=require('node:https'),fs=require('node:fs');
+          const ns=process.env.NAMESPACE;const ca=fs.readFileSync('/var/run/secrets/kubernetes.io/serviceaccount/ca.crt');const token='/var/run/secrets/kubernetes.io/serviceaccount/token';
+          function api(method,path,body){return new Promise((resolve,reject)=>{const data=body?JSON.stringify(body):undefined;const q=https.request({hostname:process.env.KUBERNETES_SERVICE_HOST,port:443,path,method,ca,headers:{Authorization:'Bearer '+fs.readFileSync(token,'utf8'),'Content-Type':'application/json',...(data?{'Content-Length':Buffer.byteLength(data)}:{})}},r=>{let text='';r.on('data',v=>text+=v);r.on('end',()=>{if(r.statusCode>=200&&r.statusCode<300)return resolve(JSON.parse(text));const e=Error(r.statusCode+' '+text);e.status=r.statusCode;reject(e);});});q.on('error',reject);q.setTimeout(15000,()=>q.destroy(Error('timeout')));if(data)q.write(data);q.end();});}
+          async function upsert(path,resource){try{const old=await api('GET',path+'/'+resource.metadata.name);if(old.metadata.annotations?.['dwk.example/website-url']===resource.metadata.annotations?.['dwk.example/website-url'])return;resource.metadata.resourceVersion=old.metadata.resourceVersion;if(resource.kind==='Service'){resource.spec.clusterIP=old.spec.clusterIP;resource.spec.clusterIPs=old.spec.clusterIPs;}await api('PUT',path+'/'+resource.metadata.name,resource);}catch(e){if(e.status!==404)throw e;await api('POST',path,resource);}}
+          async function reconcile(site){const {name,uid}=site.metadata;const url=new URL(site.spec.website_url);if(!['http:','https:'].includes(url.protocol)||url.username||url.password)throw Error('Invalid site URL');const labels={app:'dummy-'+name};const metadata={name:'dummy-'+name,namespace:ns,labels,annotations:{'dwk.example/website-url':url.href},ownerReferences:[{apiVersion:'dwk.example/v1',kind:'DummySite',name,uid,controller:true}]};await upsert('/apis/apps/v1/namespaces/'+ns+'/deployments',{apiVersion:'apps/v1',kind:'Deployment',metadata,spec:{replicas:1,selector:{matchLabels:labels},template:{metadata:{labels},spec:{volumes:[{name:'html',emptyDir:{}}],initContainers:[{name:'fetch',image:'curlimages/curl:8.12.1',command:['curl','--fail','--location','--max-time','30','--proto','=http,https','--user-agent','DWK-course/1.0','--output','/html/index.html',url.href],volumeMounts:[{name:'html',mountPath:'/html'}]}],containers:[{name:'nginx',image:'nginx:1.28-alpine',ports:[{containerPort:80}],volumeMounts:[{name:'html',mountPath:'/usr/share/nginx/html',readOnly:true}]}],securityContext:{fsGroup:1000}}}}});await upsert('/api/v1/namespaces/'+ns+'/services',{apiVersion:'v1',kind:'Service',metadata,spec:{selector:labels,ports:[{port:80,targetPort:80}]}});console.log('Reconciled '+name);}
+          async function loop(){try{const result=await api('GET','/apis/dwk.example/v1/namespaces/'+ns+'/dummysites');for(const s of result.items)try{await reconcile(s);}catch(e){console.error(e.message);}}catch(e){console.error(e.message);}setTimeout(loop,5000);}loop();
+          FILE_EOF
+          mkdir -p "$(dirname 'dummysite/Dockerfile')"
+          cat > 'dummysite/Dockerfile' <<'FILE_EOF'
+          FROM node:22-alpine
+          WORKDIR /app
+          COPY index.js .
+          USER node
+          CMD ["node", "index.js"]
+          FILE_EOF
+          mkdir -p "$(dirname 'dummysite/manifests/controller.yaml')"
+          cat > 'dummysite/manifests/controller.yaml' <<'FILE_EOF'
+          apiVersion: v1
+          kind: ServiceAccount
+          metadata:
+            name: dummysite-controller
+            namespace: exercises
+          ---
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: Role
+          metadata:
+            name: dummysite-controller
+            namespace: exercises
+          rules:
+            - apiGroups: [dwk.example]
+              resources: [dummysites]
+              verbs: [get,list,watch]
+            - apiGroups: [apps]
+              resources: [deployments]
+              verbs: [get,list,create,update,patch]
+            - apiGroups: [""]
+              resources: [services]
+              verbs: [get,list,create,update,patch]
+          ---
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: RoleBinding
+          metadata:
+            name: dummysite-controller
+            namespace: exercises
+          subjects:
+            - kind: ServiceAccount
+              name: dummysite-controller
+              namespace: exercises
+          roleRef:
+            apiGroup: rbac.authorization.k8s.io
+            kind: Role
+            name: dummysite-controller
+          ---
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: dummysite-controller
+            namespace: exercises
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: dummysite-controller
+            template:
+              metadata:
+                labels:
+                  app: dummysite-controller
+              spec:
+                serviceAccountName: dummysite-controller
+                containers:
+                  - name: controller
+                    image: dummysite-controller:5.1
+                    imagePullPolicy: IfNotPresent
+                    env:
+                      - name: NAMESPACE
+                        valueFrom:
+                          fieldRef:
+                            fieldPath: metadata.namespace
+          FILE_EOF
+          mkdir -p "$(dirname 'dummysite/example.yaml')"
+          cat > 'dummysite/example.yaml' <<'FILE_EOF'
+          apiVersion: dwk.example/v1
+          kind: DummySite
+          metadata:
+            name: example
+            namespace: exercises
+          spec:
+            website_url: https://example.com/
+          FILE_EOF
+          mkdir -p "$(dirname 'dummysite/README.md')"
+          cat > 'dummysite/README.md' <<'FILE_EOF'
+          # DummySite controller
+          Install namespace exercises, apply crd.yaml, build/import the controller image, apply manifests, then apply example.yaml. The controller polls namespaced DummySite objects and creates an owned Deployment and Service with an init container to download the requested page into a shared volume. Use trusted URLs only; it is a lab controller, not a hardened public URL fetcher. Resources are garbage-collected with the owning object.
+          FILE_EOF
+          node --check dummysite/index.js
+          kubectl apply -f dummysite/crd.yaml
+          kubectl wait --for=condition=established crd/dummysites.dwk.example --timeout=60s
+          import_image dummysite-controller:5.1 dummysite
+          kubectl apply -f dummysite/manifests
+          kubectl apply -f dummysite/example.yaml
+          for i in $(seq 1 30); do kubectl -n exercises get deploy/dummy-example && break; [ "$i" -lt 30 ] || exit 1; sleep 2; done
+          kubectl -n exercises rollout status deploy/dummy-example --timeout=180s
+          kubectl -n exercises exec deploy/dummy-example -c nginx -- wget -qO- http://127.0.0.1/ | grep -F 'Example Domain'
+          kubectl -n exercises get svc dummy-example
+          release 5.1 dummysite 'Custom resource and reconciler'
+          # 5.4
+          mkdir -p "$(dirname 'wiki-mirror/manifests/deployment.yaml')"
+          cat > 'wiki-mirror/manifests/deployment.yaml' <<'FILE_EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            name: wiki-mirror
+            namespace: exercises
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: wiki-mirror
+            template:
+              metadata:
+                labels:
+                  app: wiki-mirror
+              spec:
+                securityContext:
+                  fsGroup: 1000
+                volumes:
+                  - name: pages
+                    emptyDir: {}
+                initContainers:
+                  - name: wikipedia-init
+                    image: curlimages/curl:8.12.1
+                    command: ["curl", "--fail", "--location", "--max-time", "60", "--user-agent", "DWK-course/1.0", "--output", "/pages/index.html", "https://en.wikipedia.org/wiki/Kubernetes"]
+                    volumeMounts:
+                      - name: pages
+                        mountPath: /pages
+                containers:
+                  - name: nginx
+                    image: nginx:1.28-alpine
+                    ports:
+                      - containerPort: 80
+                    volumeMounts:
+                      - name: pages
+                        mountPath: /usr/share/nginx/html
+                        readOnly: true
+                  - name: wikipedia-refresh
+                    image: curlimages/curl:8.12.1
+                    command:
+                      - sh
+                      - -c
+                      - |
+                        while true; do
+                          sleep $((300 + $(od -An -N2 -tu2 /dev/urandom) % 601))
+                          if curl --fail --location --max-time 60 --user-agent DWK-course/1.0 --output /pages/next.html https://en.wikipedia.org/wiki/Special:Random; then
+                            mv /pages/next.html /pages/index.html
+                          fi
+                        done
+                    volumeMounts:
+                      - name: pages
+                        mountPath: /pages
+          FILE_EOF
+          mkdir -p "$(dirname 'wiki-mirror/README.md')"
+          cat > 'wiki-mirror/README.md' <<'FILE_EOF'
+          # Wikipedia mirror
+          The init container downloads Kubernetes article to the emptyDir, Nginx serves the shared volume, and a sidecar replaces its file atomically after a random 5–15 minute interval. Apply the deployment in exercises then port-forward deploy/wiki-mirror 8080:80.
+          FILE_EOF
+          kubectl apply -f wiki-mirror/manifests
+          kubectl -n exercises rollout status deploy/wiki-mirror --timeout=180s
+          kubectl -n exercises exec deploy/wiki-mirror -c nginx -- wget -qO- http://127.0.0.1/ | grep -m1 -F '<title>Kubernetes'
+          kubectl -n exercises get pods -l app=wiki-mirror
+          release 5.4 wiki-mirror 'Wikipedia init and refreshing sidecar'
+          
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          release() {
+            tag="$1"; app="$2"; label="$3"
+            if gh release view "$tag" >/dev/null 2>&1; then echo "Release $tag already exists; stopping to avoid overwriting it"; exit 1; fi
+            printf '\n- [%s — %s](https://github.com/%s/tree/%s/%s) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$tag" "$label" "$GITHUB_REPOSITORY" "$tag" "$app" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
+            git add -A
+            git commit -m "Exercise $tag: $label"
+            git push origin HEAD:main
+            gh release create "$tag" --target "$(git rev-parse HEAD)" --title "$tag" --notes "$label; Kubernetes verification: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          }
+          import_image() { docker build -t "$1" "$2"; k3d image import "$1" -c dwk; }
+          rollout() { kubectl rollout status "deployment/$1" --timeout=180s; }
+          fetch() { curl -fsS --retry 30 --retry-delay 1 --retry-all-errors "$1"; }
+          # Restore project at 2.9
+          kubectl apply -f todo-app/namespace.yaml
+          kubectl -n project create secret generic postgres-auth --from-literal=POSTGRES_USER=app --from-literal=POSTGRES_DB=app --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          kubectl apply -f todo-backend/database/postgres.yaml
+          kubectl -n project rollout status statefulset/postgres --timeout=240s
+          import_image todo-app:2.6 todo-app
+          kubectl apply -f todo-app/manifests
+          kubectl -n project rollout status deploy/todo-app --timeout=180s
+          # 2.10
+          mkdir -p "$(dirname 'todo-backend/index.js')"
+          cat > 'todo-backend/index.js' <<'FILE_EOF'
+          const http=require('node:http');const {Pool}=require('pg');const pool=new Pool();
+          const send=(res,status,data)=>{res.writeHead(status,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
+          async function start(){await pool.query('CREATE TABLE IF NOT EXISTS todos(id SERIAL PRIMARY KEY,text TEXT NOT NULL)');http.createServer(async(req,res)=>{try{if(req.url!=='/todos')return send(res,404,{error:'Not found'});if(req.method==='GET'){const r=await pool.query('SELECT id,text FROM todos ORDER BY id');return send(res,200,r.rows);}if(req.method!=='POST')return send(res,405,{error:'Method not allowed'});let body='';for await(const chunk of req){body+=chunk;if(body.length>65536)return send(res,413,{error:'Body too large'});}const {text}=JSON.parse(body);if(typeof text!=='string'||!text.trim()){console.log(JSON.stringify({event:'todo_request',accepted:false,reason:'Text required',text}));return send(res,400,{error:'Text required'});}if([...text].length>140){console.log(JSON.stringify({event:'todo_request',accepted:false,reason:'Maximum 140 characters',text}));return send(res,400,{error:'Maximum 140 characters'});}console.log(JSON.stringify({event:'todo_request',accepted:true,text}));const r=await pool.query('INSERT INTO todos(text) VALUES($1) RETURNING id,text',[text.trim()]);send(res,201,r.rows[0]);}catch(e){console.error(e);send(res,400,{error:'Request failed'});}}).listen(Number(process.env.PORT),'0.0.0.0');}
+          start().catch(e=>{console.error(e);process.exit(1);});
+          FILE_EOF
+          mkdir -p "$(dirname 'todo-backend/manifests/deployment.yaml')"
+          cat > 'todo-backend/manifests/deployment.yaml' <<'FILE_EOF'
+          apiVersion: apps/v1
+          kind: Deployment
+          metadata:
+            namespace: project
+            name: todo-backend
+          spec:
+            replicas: 1
+            selector:
+              matchLabels:
+                app: todo-backend
+            template:
+              metadata:
+                labels:
+                  app: todo-backend
+              spec:
+                containers:
+                  - name: todo-backend
+                    image: todo-backend:2.10
+                    imagePullPolicy: IfNotPresent
+                    env:
+                      - name: PORT
+                        value: "8080"
+                      - name: PGHOST
+                        value: postgres
+                      - name: PGPORT
+                        value: "5432"
+                      - name: PGUSER
+                        valueFrom:
+                          secretKeyRef:
+                            name: postgres-auth
+                            key: POSTGRES_USER
+                      - name: PGPASSWORD
+                        valueFrom:
+                          secretKeyRef:
+                            name: postgres-auth
+                            key: POSTGRES_PASSWORD
+                      - name: PGDATABASE
+                        valueFrom:
+                          secretKeyRef:
+                            name: postgres-auth
+                            key: POSTGRES_DB
+                    ports:
+                      - containerPort: 8080
+                    readinessProbe:
+                      tcpSocket:
+                        port: 8080
+                      periodSeconds: 2
+          FILE_EOF
+          mkdir -p "$(dirname 'monitoring/loki-values.yaml')"
+          cat > 'monitoring/loki-values.yaml' <<'FILE_EOF'
+          deploymentMode: SingleBinary
+          singleBinary:
+            replicas: 1
+          backend:
+            replicas: 0
+          read:
+            replicas: 0
+          write:
+            replicas: 0
+          loki:
+            commonConfig:
+              replication_factor: 1
+            storage:
+              type: filesystem
+            useTestSchema: true
+          chunksCache:
+            enabled: false
+          resultsCache:
+            enabled: false
+          FILE_EOF
+          mkdir -p "$(dirname 'monitoring/k8smon-values.yaml')"
+          cat > 'monitoring/k8smon-values.yaml' <<'FILE_EOF'
+          cluster:
+            name: dwk
+          destinations:
+            localLoki:
+              type: loki
+              url: http://loki-gateway.monitoring.svc.cluster.local/loki/api/v1/push
+              tenantId: "1"
+          podLogsViaLoki:
+            enabled: true
+            collector: alloy-singleton
+          collectors:
+            alloy-singleton:
+              presets: [filesystem-log-reader]
+          selfReporting:
+            enabled: false
+          FILE_EOF
+          mkdir -p "$(dirname 'monitoring/grafana-values.yaml')"
+          cat > 'monitoring/grafana-values.yaml' <<'FILE_EOF'
+          datasources:
+            datasources.yaml:
+              apiVersion: 1
+              datasources:
+                - name: Loki
+                  type: loki
+                  access: proxy
+                  isDefault: true
+                  url: http://loki-gateway.monitoring.svc.cluster.local
+                  jsonData:
+                    httpHeaderName1: X-Scope-OrgID
+                  secureJsonData:
+                    httpHeaderValue1: "1"
+          FILE_EOF
+          mkdir -p "$(dirname 'monitoring/README.md')"
+          cat > 'monitoring/README.md' <<'FILE_EOF'
+          # Monitoring
+          Install Grafana repositories and the Loki, k8s-monitoring, and Grafana Helm charts in the monitoring namespace using the included values. See workflow for commands. Port-forward svc/grafana 3000:80 to open Explore and query Loki with {namespace="project"} |= "todo_request". Grafana generates a password in its Kubernetes Secret; do not commit it.
+          FILE_EOF
+          helm repo add grafana https://grafana.github.io/helm-charts
+          helm repo update
+          helm upgrade --install loki grafana/loki --namespace monitoring --create-namespace -f monitoring/loki-values.yaml --wait --timeout 5m
+          helm upgrade --install k8smon grafana/k8s-monitoring --namespace monitoring -f monitoring/k8smon-values.yaml --wait --timeout 5m
+          helm upgrade --install grafana grafana/grafana --namespace monitoring -f monitoring/grafana-values.yaml --wait --timeout 5m
+          import_image todo-backend:2.10 todo-backend
+          kubectl apply -f todo-backend/manifests
+          kubectl -n project rollout status deploy/todo-backend --timeout=180s
+          kubectl -n project exec deploy/todo-backend -- node -e 'async function run(){const base="http://127.0.0.1:8080/todos";let valid=await fetch(base,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:"Valid monitored todo"})});console.log("Valid status",valid.status);if(valid.status!==201)throw Error("Valid request failed");const denied=await fetch(base,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:"x".repeat(141)})});console.log("Rejected status",denied.status,await denied.text());if(denied.status!==400)throw Error("Expected 400");}run().catch(e=>{console.error(e);process.exitCode=1})'
+          kubectl -n project logs deployment/todo-backend | grep -F 'Maximum 140 characters'
+          kubectl -n monitoring port-forward svc/loki-gateway 3100:80 > /tmp/loki-forward.log 2>&1 &
+          for i in $(seq 1 60); do curl -fsSG -H 'X-Scope-OrgID: 1' --data-urlencode 'query={namespace="project"} |= "Maximum 140 characters"' --data-urlencode 'limit=20' http://127.0.0.1:3100/loki/api/v1/query_range > /tmp/loki-logs.json && jq -e '.data.result|length>0' /tmp/loki-logs.json && break; [ "$i" -lt 60 ] || exit 1; sleep 2; done
+          release 2.10 todo-backend 'Request logging and Grafana/Loki observability'
+      - name: Clean up temporary cluster
+        if: always()
+        run: k3d cluster delete dwk
