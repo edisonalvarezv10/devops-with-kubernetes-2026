@@ -1,0 +1,2 @@
+# Separate environments
+Staging watches main. Production watches course-production, advanced automatically from prod-* release tags. Staging broadcasts to stdout only and has no database backup. Production reads its webhook endpoint from an externally created Secret and has a nightly pg_dump CronJob writing to a separate PVC (local persistent volume for this lab, not offsite cloud backup). The validation runs in a temporary k3d cluster, not GKE. For a persistent cluster, use registry images and external durable backup storage.
