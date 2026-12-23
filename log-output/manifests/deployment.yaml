@@ -26,7 +26,7 @@ spec:
             path: information.txt
       containers:
       - name: writer
-        image: log-output:2.5
+        image: log-output:5.3
         imagePullPolicy: IfNotPresent
         command:
         - node
@@ -35,7 +35,7 @@ spec:
         - name: data
           mountPath: /data
       - name: reader
-        image: log-output:2.5
+        image: log-output:5.3
         imagePullPolicy: IfNotPresent
         command:
         - node
@@ -47,7 +47,9 @@ spec:
               name: log-output-config
               key: MESSAGE
         - name: PING_URL
-          value: http://ping-pong.exercises.svc.cluster.local/pongs
+          value: http://ping-pong:8080/pongs
+        - name: GREETER_URL
+          value: http://greeter:8080
         ports:
         - containerPort: 8080
         readinessProbe:

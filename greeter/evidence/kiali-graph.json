@@ -1,0 +1,336 @@
+{
+  "timestamp": 1797999950,
+  "duration": 300,
+  "graphType": "app",
+  "elements": {
+    "nodes": [
+      {
+        "data": {
+          "id": "d5b5f521be2bffbe7ca6874318efbe61bcc0d349b6d686b465f1d6c0d52b0247",
+          "nodeType": "app",
+          "cluster": "Kubernetes",
+          "namespace": "exercises",
+          "app": "greeter",
+          "destServices": [
+            {
+              "cluster": "Kubernetes",
+              "namespace": "exercises",
+              "name": "greeter"
+            },
+            {
+              "cluster": "Kubernetes",
+              "namespace": "exercises",
+              "name": "greeter-v1"
+            },
+            {
+              "cluster": "Kubernetes",
+              "namespace": "exercises",
+              "name": "greeter-v2"
+            }
+          ],
+          "traffic": [
+            {
+              "protocol": "http",
+              "rates": {
+                "httpIn": "1.37"
+              }
+            },
+            {
+              "protocol": "tcp",
+              "rates": {
+                "tcpIn": "358.31"
+              }
+            }
+          ],
+          "healthData": null,
+          "isAmbient": true
+        }
+      },
+      {
+        "data": {
+          "id": "121aa1da6618b015fef0c7edb0f223a69dffb8f117cd032241f999d4431bb0a0",
+          "nodeType": "app",
+          "cluster": "Kubernetes",
+          "namespace": "exercises",
+          "app": "log-output",
+          "traffic": [
+            {
+              "protocol": "http",
+              "rates": {
+                "httpOut": "2.75"
+              }
+            },
+            {
+              "protocol": "tcp",
+              "rates": {
+                "tcpOut": "555.38"
+              }
+            }
+          ],
+          "healthData": null,
+          "isAmbient": true,
+          "isRoot": true
+        }
+      },
+      {
+        "data": {
+          "id": "90b1bc44407786e58df36e2174935abe0121288f738f53bc5e25c33d863f8085",
+          "nodeType": "app",
+          "cluster": "Kubernetes",
+          "namespace": "exercises",
+          "app": "ping-pong",
+          "destServices": [
+            {
+              "cluster": "Kubernetes",
+              "namespace": "exercises",
+              "name": "ping-pong"
+            }
+          ],
+          "traffic": [
+            {
+              "protocol": "http",
+              "rates": {
+                "httpIn": "1.37"
+              }
+            },
+            {
+              "protocol": "tcp",
+              "rates": {
+                "tcpIn": "326.54",
+                "tcpOut": "132.80"
+              }
+            }
+          ],
+          "healthData": null,
+          "isAmbient": true
+        }
+      },
+      {
+        "data": {
+          "id": "6e060193fe8e53921b5ad6ae9b99f6e8a068aa009acbaa33cc110a91519e84c2",
+          "nodeType": "app",
+          "cluster": "Kubernetes",
+          "namespace": "exercises",
+          "app": "postgres",
+          "destServices": [
+            {
+              "cluster": "Kubernetes",
+              "namespace": "exercises",
+              "name": "postgres"
+            }
+          ],
+          "traffic": [
+            {
+              "protocol": "tcp",
+              "rates": {
+                "tcpIn": "132.80"
+              }
+            }
+          ],
+          "healthData": null,
+          "isAmbient": true
+        }
+      },
+      {
+        "data": {
+          "id": "bcde66bfb1bec0a0b7d033ad1b4aa73f926420668982e51eb2c15ae5599fdd8c",
+          "nodeType": "app",
+          "cluster": "Kubernetes",
+          "namespace": "exercises",
+          "app": "waypoint",
+          "destServices": [
+            {
+              "cluster": "Kubernetes",
+              "namespace": "exercises",
+              "name": "greeter"
+            },
+            {
+              "cluster": "Kubernetes",
+              "namespace": "exercises",
+              "name": "ping-pong"
+            }
+          ],
+          "traffic": [
+            {
+              "protocol": "tcp",
+              "rates": {
+                "tcpIn": "555.38",
+                "tcpOut": "684.85"
+              }
+            }
+          ],
+          "healthData": null,
+          "isAmbient": true
+        }
+      }
+    ],
+    "edges": [
+      {
+        "data": {
+          "id": "e5d07c913a09176164c8c7a26433c8ff3d7e2f6116d455fc8d57d1ce749dda79",
+          "source": "121aa1da6618b015fef0c7edb0f223a69dffb8f117cd032241f999d4431bb0a0",
+          "target": "90b1bc44407786e58df36e2174935abe0121288f738f53bc5e25c33d863f8085",
+          "destPrincipal": "spiffe://cluster.local/ns/exercises/sa/default",
+          "isMTLS": "100",
+          "responseTime": "5",
+          "sourcePrincipal": "spiffe://cluster.local/ns/exercises/sa/default",
+          "throughput": "276",
+          "traffic": {
+            "protocol": "http",
+            "rates": {
+              "http": "1.37",
+              "httpPercentReq": "50.0"
+            },
+            "responses": {
+              "200": {
+                "flags": {
+                  "-": "100.0"
+                },
+                "hosts": {
+                  "ping-pong.exercises.svc.cluster.local": "100.0"
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "data": {
+          "id": "8aadbee87cf6af9c7b9fa3679a8c4e49f246d7efe9b2538f186eb8fe8f8b076f",
+          "source": "121aa1da6618b015fef0c7edb0f223a69dffb8f117cd032241f999d4431bb0a0",
+          "target": "bcde66bfb1bec0a0b7d033ad1b4aa73f926420668982e51eb2c15ae5599fdd8c",
+          "destPrincipal": "spiffe://cluster.local/ns/exercises/sa/waypoint",
+          "isMTLS": "100",
+          "sourcePrincipal": "spiffe://cluster.local/ns/exercises/sa/default",
+          "traffic": {
+            "protocol": "tcp",
+            "rates": {
+              "tcp": "555.38"
+            },
+            "responses": {
+              "-": {
+                "flags": {
+                  "-": "100.0"
+                },
+                "hosts": {
+                  "greeter.exercises.svc.cluster.local": "49.0",
+                  "ping-pong.exercises.svc.cluster.local": "51.0"
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "data": {
+          "id": "fc7d7ef81e1770d44bfc32e7d3dc1905f56803e30692321ceddde9b02f6d53e7",
+          "source": "121aa1da6618b015fef0c7edb0f223a69dffb8f117cd032241f999d4431bb0a0",
+          "target": "d5b5f521be2bffbe7ca6874318efbe61bcc0d349b6d686b465f1d6c0d52b0247",
+          "destPrincipal": "spiffe://cluster.local/ns/exercises/sa/default",
+          "isMTLS": "100",
+          "responseTime": "0",
+          "sourcePrincipal": "spiffe://cluster.local/ns/exercises/sa/default",
+          "throughput": "323",
+          "traffic": {
+            "protocol": "http",
+            "rates": {
+              "http": "1.37",
+              "httpPercentReq": "50.0"
+            },
+            "responses": {
+              "200": {
+                "flags": {
+                  "-": "100.0"
+                },
+                "hosts": {
+                  "greeter-v1.exercises.svc.cluster.local": "69.1",
+                  "greeter-v2.exercises.svc.cluster.local": "30.9"
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "data": {
+          "id": "9b192130a16d38d71481ddf381b85984de305faeb21da9f11c8e36b7ca576d7a",
+          "source": "90b1bc44407786e58df36e2174935abe0121288f738f53bc5e25c33d863f8085",
+          "target": "6e060193fe8e53921b5ad6ae9b99f6e8a068aa009acbaa33cc110a91519e84c2",
+          "destPrincipal": "spiffe://cluster.local/ns/exercises/sa/default",
+          "isMTLS": "100",
+          "sourcePrincipal": "spiffe://cluster.local/ns/exercises/sa/default",
+          "traffic": {
+            "protocol": "tcp",
+            "rates": {
+              "tcp": "132.80"
+            },
+            "responses": {
+              "-": {
+                "flags": {
+                  "-": "100.0"
+                },
+                "hosts": {
+                  "postgres.exercises.svc.cluster.local": "53.1",
+                  "unknown": "46.9"
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "data": {
+          "id": "ba038c90f031b7d3aa7b7b7d7a16e09af5ee01ad7552e314f6302ba42103dd67",
+          "source": "bcde66bfb1bec0a0b7d033ad1b4aa73f926420668982e51eb2c15ae5599fdd8c",
+          "target": "90b1bc44407786e58df36e2174935abe0121288f738f53bc5e25c33d863f8085",
+          "destPrincipal": "spiffe://cluster.local/ns/exercises/sa/default",
+          "isMTLS": "100",
+          "sourcePrincipal": "spiffe://cluster.local/ns/exercises/sa/waypoint",
+          "traffic": {
+            "protocol": "tcp",
+            "rates": {
+              "tcp": "326.54"
+            },
+            "responses": {
+              "-": {
+                "flags": {
+                  "-": "100.0"
+                },
+                "hosts": {
+                  "ping-pong.exercises.svc.cluster.local": "100.0"
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "data": {
+          "id": "0f2adf89a6d95feee796ce96f81f74f9b04e92f5e2935caf41e52b38ad5465c9",
+          "source": "bcde66bfb1bec0a0b7d033ad1b4aa73f926420668982e51eb2c15ae5599fdd8c",
+          "target": "d5b5f521be2bffbe7ca6874318efbe61bcc0d349b6d686b465f1d6c0d52b0247",
+          "destPrincipal": "spiffe://cluster.local/ns/exercises/sa/default",
+          "isMTLS": "100",
+          "sourcePrincipal": "spiffe://cluster.local/ns/exercises/sa/waypoint",
+          "traffic": {
+            "protocol": "tcp",
+            "rates": {
+              "tcp": "358.31"
+            },
+            "responses": {
+              "-": {
+                "flags": {
+                  "-": "100.0"
+                },
+                "hosts": {
+                  "greeter-v2.exercises.svc.cluster.local": "22.2",
+                  "greeter.exercises.svc.cluster.local": "77.8"
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}
