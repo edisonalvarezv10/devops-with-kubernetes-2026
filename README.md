@@ -73,3 +73,10 @@ Course laboratory and Kubernetes manifests. Implementations and integration test
 - [4.4 — Canary CPU gate](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/4.4/ping-pong/canary) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51242577670)
 
 - [4.9 — Staging and production](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/4.9/gitops/environments) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51242801590)
+- [4.7 — Argo CD Log Output](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/4.7/gitops) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51197109368)
+
+- [4.10 — Separate configuration repository](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026-config/tree/4.10) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026-config/actions/runs/51242968622)
+
+- [5.6 — Knative Serving, scale-to-zero and traffic splitting](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/5.6/knative) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51243863337)
+
+- [5.7 — Serverless Ping-pong](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/5.7/ping-pong/knative) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51243863337)
