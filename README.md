@@ -80,3 +80,15 @@ Course laboratory and Kubernetes manifests. Implementations and integration test
 - [5.6 — Knative Serving, scale-to-zero and traffic splitting](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/5.6/knative) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51243863337)
 
 - [5.7 — Serverless Ping-pong](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/5.7/ping-pong/knative) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51243863337)
+
+- [5.2 — Istio ambient Bookinfo and Kiali](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/5.2/mesh/bookinfo) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51244272809)
+
+- [5.3 — Greeter service mesh, 75/25 HTTPRoute and Kiali](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/5.3/greeter) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51246259897)
+
+## Environment and limitations
+
+The implementation and live integration checks used ephemeral local k3d clusters on standard GitHub Actions runners. No GKE or Google Cloud resources were deployed. Exercises requiring real GKE remain outside this environment. The 4.6 receiver is a separate local HTTP receiver rather than a public chat service; 4.9 uses a local persistent PostgreSQL backup rather than Google Cloud Storage; 4.10 supports manual configuration synchronization or a repository dispatch when separately provisioned with a scoped cross-repository credential. The recorded exercises, evidence and AI assistance are subject to the course staff's review.
+
+## CNCF Landscape review aid (5.8, personal review pending)
+
+Technologies directly used in the submitted lab implementations include Kubernetes, Helm, Prometheus, Grafana, Loki, NATS, Argo CD, Argo Rollouts, Istio, Knative and PostgreSQL. The k3d/K3s stack indirectly uses containerd and Flannel. This is a factual record of lab components, not a declaration of the student's independent experience; the student should review the official Landscape and annotate the tools personally recognized.
