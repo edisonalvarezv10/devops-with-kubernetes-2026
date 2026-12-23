@@ -1,0 +1,82 @@
+{
+  "timestamp": 1797999278,
+  "duration": 60,
+  "graphType": "app",
+  "elements": {
+    "nodes": [
+      {
+        "data": {
+          "id": "1f40636d7638674fbd553185829e06e39b55e8a4442d580caf8e224e4d8b69a9",
+          "nodeType": "app",
+          "cluster": "Kubernetes",
+          "namespace": "default",
+          "app": "productpage",
+          "destServices": [
+            {
+              "cluster": "Kubernetes",
+              "namespace": "default",
+              "name": "productpage-v1"
+            }
+          ],
+          "traffic": [
+            {
+              "protocol": "tcp",
+              "rates": {
+                "tcpIn": "11.01"
+              }
+            }
+          ],
+          "healthData": null,
+          "isAmbient": true
+        }
+      },
+      {
+        "data": {
+          "id": "40dacac08e63b4549e80d1267bc95ae72543852127dc0fe38c7f6fa8e88847f7",
+          "nodeType": "app",
+          "cluster": "Kubernetes",
+          "namespace": "istio-system",
+          "app": "prometheus",
+          "traffic": [
+            {
+              "protocol": "tcp",
+              "rates": {
+                "tcpOut": "11.01"
+              }
+            }
+          ],
+          "healthData": null,
+          "isOutside": true,
+          "isRoot": true
+        }
+      }
+    ],
+    "edges": [
+      {
+        "data": {
+          "id": "f43186bab675eb20f68e4fda928c620ec19601c92776247cc7e088753d55f3c8",
+          "source": "40dacac08e63b4549e80d1267bc95ae72543852127dc0fe38c7f6fa8e88847f7",
+          "target": "1f40636d7638674fbd553185829e06e39b55e8a4442d580caf8e224e4d8b69a9",
+          "destPrincipal": "spiffe://cluster.local/ns/default/sa/bookinfo-productpage",
+          "sourcePrincipal": "unknown",
+          "traffic": {
+            "protocol": "tcp",
+            "rates": {
+              "tcp": "11.01"
+            },
+            "responses": {
+              "-": {
+                "flags": {
+                  "-": "100.0"
+                },
+                "hosts": {
+                  "productpage-v1.default.svc.cluster.local": "100.0"
+                }
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,9 @@
+NAME                                      READY   STATUS    RESTARTS   AGE   IP           NODE               NOMINATED NODE   READINESS GATES
+bookinfo-gateway-istio-7b458f76c7-rklr9   1/1     Running   0          51s   10.42.1.9    k3d-dwk-agent-1    <none>           <none>
+details-v1-77b775f46-qrd8s                1/1     Running   0          52s   10.42.1.5    k3d-dwk-agent-1    <none>           <none>
+productpage-v1-78dfd4688c-g8thm           1/1     Running   0          52s   10.42.1.7    k3d-dwk-agent-1    <none>           <none>
+ratings-v1-7c4c8d6794-jfdsn               1/1     Running   0          52s   10.42.2.5    k3d-dwk-server-0   <none>           <none>
+reviews-v1-849f9bc5d6-krdbm               1/1     Running   0          52s   10.42.1.6    k3d-dwk-agent-1    <none>           <none>
+reviews-v2-5c757d5846-swp4q               1/1     Running   0          52s   10.42.2.7    k3d-dwk-server-0   <none>           <none>
+reviews-v3-6d5d98f5c4-bsmxw               1/1     Running   0          52s   10.42.2.6    k3d-dwk-server-0   <none>           <none>
+waypoint-6c6974d6cb-hgf2l                 1/1     Running   0          5s    10.42.1.11   k3d-dwk-agent-1    <none>           <none>
