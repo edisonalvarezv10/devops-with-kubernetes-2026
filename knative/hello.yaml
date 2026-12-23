@@ -1,0 +1,19 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: hello
+spec:
+  template:
+    metadata:
+      name: hello-v1
+      annotations:
+        autoscaling.knative.dev/min-scale: '0'
+    spec:
+      containers:
+      - image: ghcr.io/knative/helloworld-go:latest
+        env:
+        - name: TARGET
+          value: World
+  traffic:
+  - revisionName: hello-v1
+    percent: 100

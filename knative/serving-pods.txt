@@ -1,0 +1,7 @@
+NAME                                      READY   STATUS      RESTARTS   AGE
+activator-76dfb9f767-lnzp7                1/1     Running     0          34s
+autoscaler-77f5c4668d-7cr6c               1/1     Running     0          34s
+controller-79f47f6984-97ktl               1/1     Running     0          34s
+default-domain-xd8pm                      0/1     Completed   0          18s
+net-kourier-controller-666c5cf64b-9qxls   1/1     Running     0          33s
+webhook-c8f58f6f7-wknlj                   1/1     Running     0          34s
