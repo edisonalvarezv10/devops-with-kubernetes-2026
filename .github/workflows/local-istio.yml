@@ -144,9 +144,18 @@ jobs:
           kubectl -n exercises rollout status deploy/log-output --timeout=120s || { kubectl -n exercises get pods -o wide; kubectl -n exercises describe pods -l app=log-output; kubectl -n exercises logs deploy/log-output -c reader --tail=80; exit 1; }
           kubectl -n exercises exec deploy/log-output -c reader -- node -e 'async function run(){let a=0,b=0;for(let i=0;i<100;i++){let r=await fetch("http://127.0.0.1:8080/log");if(!r.ok)throw Error(r.status);let t=await r.text();if(t.includes("Hello from v1"))a++;else if(t.includes("Hello from v2"))b++;else throw Error(t);};console.log(JSON.stringify({v1:a,v2:b})); if(a<60||a>90||b<10||b>40)process.exit(1)}run().catch(e=>{console.error(e);process.exit(1)})' | tee greeter/evidence/traffic.json
           kubectl -n exercises get httproute greeter -o yaml > greeter/evidence/route-status.yaml
-          sleep 20
-          curl -fsS 'http://127.0.0.1:20001/kiali/api/namespaces/graph?namespaces=exercises&duration=60s&graphType=versionedApp&includeIdleEdges=false' > greeter/evidence/kiali-graph.json
-          jq -e '.elements.nodes | length>0' greeter/evidence/kiali-graph.json
+          kubectl -n istio-system port-forward svc/prometheus 9090:9090 >/tmp/prometheus-forward.log 2>&1 &
+          kubectl -n exercises exec deploy/log-output -c reader -- node -e 'async function run(){for(let i=0;i<180;i++){let r=await fetch("http://127.0.0.1:8080/log");if(!r.ok)throw Error(r.status);await r.text();await new Promise(r=>setTimeout(r,300))}}run().catch(e=>{console.error(e);process.exit(1)})' &
+          traffic_pid=$!
+          for i in $(seq 1 6); do
+            sleep 10
+            curl -fsSG 'http://127.0.0.1:9090/api/v1/query' --data-urlencode 'query=istio_requests_total{destination_service_namespace="exercises"}' > greeter/evidence/prometheus-requests.json || true
+            curl -fsS 'http://127.0.0.1:20001/kiali/api/namespaces' > greeter/evidence/kiali-namespaces.json
+            curl -fsS 'http://127.0.0.1:20001/kiali/api/namespaces/graph?namespaces=exercises&duration=300s&graphType=app&includeIdleEdges=false' > greeter/evidence/kiali-graph.json
+            if jq -e '.elements.nodes | length>0' greeter/evidence/kiali-graph.json; then break; fi
+          done
+          wait "$traffic_pid"
+          jq -e '.elements.nodes | length>0' greeter/evidence/kiali-graph.json || { jq -c '.data.result | length' greeter/evidence/prometheus-requests.json || true; cat greeter/evidence/kiali-namespaces.json; cat greeter/evidence/kiali-graph.json; exit 1; }
           cat > greeter/README.md <<'EOF'
           # Exercise 5.3 — Greeter service mesh
           Two greeter deployments expose different greetings. The common Service is an HTTPRoute parent with weights 75/25. Log Output fetches the greeting and displays it. The test sends 100 actual requests through the application and records the distribution and Kiali graph. Tested in k3d, not GKE.
