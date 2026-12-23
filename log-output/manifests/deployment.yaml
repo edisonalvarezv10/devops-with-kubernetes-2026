@@ -46,6 +46,8 @@ spec:
             configMapKeyRef:
               name: log-output-config
               key: MESSAGE
+        - name: PING_URL
+          value: http://ping-pong.exercises.svc.cluster.local/pongs
         ports:
         - containerPort: 8080
         readinessProbe:

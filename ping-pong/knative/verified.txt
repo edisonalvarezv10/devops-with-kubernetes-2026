@@ -1,0 +1,4 @@
+pong 0
+file content: this text is from file
+env variable: MESSAGE=hello world
+2026-12-23T04:10:28.823Z: f102abb8-d7ed-4c47-8ed5-f4f1015cbc1a. Ping / Pongs: 1
