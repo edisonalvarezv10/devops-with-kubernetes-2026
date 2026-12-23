@@ -40,6 +40,8 @@ jobs:
           cat >/tmp/cpu-values.yaml <<'EOF'
           extraScrapeConfigs: |
             - job_name: kubelet-resource
+              scrape_interval: 15s
+              honor_timestamps: false
               scheme: https
               bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
               tls_config:
@@ -81,7 +83,7 @@ jobs:
                 provider:
                   prometheus:
                     address: http://prom-prometheus-server.monitoring.svc.cluster.local
-                    query: sum(rate(container_cpu_usage_seconds_total{job="kubelet-resource",namespace="exercises",container!=""}[1m]))
+                    query: sum(rate(container_cpu_usage_seconds_total{job="kubelet-resource",namespace="exercises",container!=""}[5m]))
           EOF
           # The templated expression needs YAML quoting.
           sed -i "s/successCondition: .*/successCondition: 'len(result) == 1 \&\& result[0] < {{args.threshold}}'/" ping-pong/canary/analysis.yaml
@@ -102,7 +104,7 @@ jobs:
             sleep 3
           done
           kubectl -n monitoring port-forward svc/prom-prometheus-server 9090:80 >/tmp/prom-canary.log 2>&1 &
-          QUERY='sum(rate(container_cpu_usage_seconds_total{job="kubelet-resource",namespace="exercises",container!=""}[1m]))'
+          QUERY='sum(rate(container_cpu_usage_seconds_total{job="kubelet-resource",namespace="exercises",container!=""}[5m]))'
           for i in $(seq 1 90); do
             if curl -fsSG --data-urlencode "query=$QUERY" http://127.0.0.1:9090/api/v1/query > /tmp/cpu.json && jq -e '.data.result | length == 1' /tmp/cpu.json; then break; fi
             [ "$i" -lt 90 ] || exit 1
