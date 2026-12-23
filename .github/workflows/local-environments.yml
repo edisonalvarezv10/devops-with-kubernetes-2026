@@ -148,14 +148,17 @@ jobs:
           # Separate environments
           Staging watches main. Production watches course-production, advanced automatically from prod-* release tags. Staging broadcasts to stdout only and has no database backup. Production reads its webhook endpoint from an externally created Secret and has a nightly pg_dump CronJob writing to a separate PVC (local persistent volume for this lab, not offsite cloud backup). The validation runs in a temporary k3d cluster, not GKE. For a persistent cluster, use registry images and external durable backup storage.
           EOF
-          git add gitops/environments; git commit -m 'Add staging and production configuration and tagged promotion'; git pull --rebase origin main; git push origin HEAD:main
+          git add gitops/environments; if ! git diff --cached --quiet; then git commit -m 'Add staging and production configuration and tagged promotion'; git pull --rebase origin main; git push origin HEAD:main; fi
           # Test the same promotion script that the production tag event invokes.
-          git tag prod-lab-4.9
+          git fetch --tags
+          if ! git show-ref --verify --quiet refs/tags/prod-lab-4.9; then git tag prod-lab-4.9; git push origin refs/tags/prod-lab-4.9; fi
           bash gitops/environments/promote.sh prod-lab-4.9
-          git push origin refs/tags/prod-lab-4.9
           for dep in argocd-server argocd-repo-server; do kubectl -n argocd rollout status deploy/$dep --timeout=300s; done
           kubectl -n argocd rollout status statefulset/argocd-application-controller --timeout=300s
           kubectl apply -f gitops/environments/applications
+          # First consumer binds the local backup PVC; do not wait for Healthy before starting it.
+          for i in $(seq 1 90); do if kubectl -n production get cronjob postgres-backup; then break; fi; [ "$i" -lt 90 ] || exit 1; sleep 3; done
+          kubectl -n production create job --from=cronjob/postgres-backup backup-test
           for ns in staging production; do
            for i in $(seq 1 100); do
             if kubectl -n argocd get application "todo-$ns" -o json | jq -e '.status.sync.status=="Synced" and .status.health.status=="Healthy"'; then break; fi
@@ -173,7 +176,6 @@ jobs:
           ! grep -q 'staging verification' /tmp/production.log
           cp /tmp/{staging,production}.log gitops/environments/evidence/
           ! kubectl -n staging get cronjob postgres-backup
-          kubectl -n production create job --from=cronjob/postgres-backup backup-test
           kubectl -n production wait --for=condition=complete job/backup-test --timeout=240s
           kubectl -n production get job backup-test -o yaml > gitops/environments/evidence/backup-job.yaml
           printf '\n- [4.9 — Staging and production](https://github.com/%s/tree/4.9/gitops/environments) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
