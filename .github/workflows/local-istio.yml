@@ -22,18 +22,18 @@ jobs:
           sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
           mkdir -p /tmp/dwk-share /tmp/dwk-todo
           chmod 0777 /tmp/dwk-share /tmp/dwk-todo
-          k3d cluster create dwk -a 2 --wait -p '8081:80@loadbalancer' --k3s-arg '--disable=traefik@server:*' --image rancher/k3s:v1.34.1-k3s1
+          k3d cluster create dwk -a 2 --wait -p '8081:80@loadbalancer' --k3s-arg '--disable=traefik@server:*'
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
       - name: Verify Istio and Kiali in k3d
         run: |
           set -euo pipefail
           mkdir -p mesh/bookinfo
-          curl -fsSL https://istio.io/downloadIstio | ISTIO_VERSION=1.32.2 sh -
-          export PATH="$PWD/istio-1.32.2/bin:$PATH"
-          S="$PWD/istio-1.32.2/samples"
-          istioctl install --set profile=ambient --set values.global.platform=k3d --skip-confirmation
-          kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/experimental-install.yaml
+          curl -fsSL https://istio.io/downloadIstio | ISTIO_VERSION=1.26.2 sh -
+          export PATH="$PWD/istio-1.26.2/bin:$PATH"
+          S="$PWD/istio-1.26.2/samples"
+          istioctl install --set profile=ambient --set values.global.platform=k3d --skip-confirmation || { kubectl -n istio-system get pods -o wide; kubectl -n istio-system describe pods -l app=ztunnel; kubectl -n istio-system logs ds/ztunnel --all-containers --tail=80 || true; exit 1; }
+          kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.3.0/experimental-install.yaml
           kubectl apply -f "$S/bookinfo/platform/kube/bookinfo.yaml"
           kubectl apply -f "$S/bookinfo/platform/kube/bookinfo-versions.yaml"
           kubectl apply -f "$S/bookinfo/gateway-api/bookinfo-gateway.yaml"
@@ -86,6 +86,69 @@ jobs:
           printf '\n- [5.2 — Istio ambient and Kiali](https://github.com/%s/tree/5.2/mesh/bookinfo) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
           git add mesh/bookinfo README.md; git commit -m 'Exercise 5.2: Istio ambient Bookinfo and Kiali evidence'; git pull --rebase origin main; git push origin HEAD:main
           gh release create 5.2 --target "$(git rev-parse HEAD)" --title 5.2 --notes "Istio ambient mesh in ephemeral local cluster: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+          # Exercise 5.3: integrate greeter into Log Output and verify actual split.
+          kubectl apply -f log-output/namespace.yaml
+          kubectl label namespace exercises istio.io/dataplane-mode=ambient --overwrite
+          kubectl -n exercises create secret generic postgres-auth --from-literal=POSTGRES_USER=app --from-literal=POSTGRES_DB=app --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+          kubectl apply -f ping-pong/database/postgres.yaml
+          kubectl -n exercises rollout status statefulset/postgres --timeout=240s
+          mkdir -p greeter/manifests greeter/evidence
+          cat > greeter/index.js <<'EOF'
+          const http = require('node:http');
+          http.createServer((req,res)=>{ if(req.method!=='GET'){res.statusCode=405;return res.end();}res.end('Hello from '+process.env.VERSION); }).listen(8080,'0.0.0.0');
+          EOF
+          cat > greeter/Dockerfile <<'EOF'
+          FROM node:22-alpine
+          WORKDIR /app
+          COPY index.js .
+          USER node
+          CMD ["node","index.js"]
+          EOF
+          docker build -t greeter:5.3 greeter
+          k3d image import greeter:5.3 -c dwk
+          python - <<'PY'
+          import yaml
+          from pathlib import Path
+          docs=[]
+          for version in ['v1','v2']:
+           labels={'app':'greeter','version':version}
+           docs.append({'apiVersion':'apps/v1','kind':'Deployment','metadata':{'namespace':'exercises','name':'greeter-'+version},'spec':{'replicas':1,'selector':{'matchLabels':labels},'template':{'metadata':{'labels':labels},'spec':{'containers':[{'name':'greeter','image':'greeter:5.3','imagePullPolicy':'IfNotPresent','env':[{'name':'VERSION','value':version}],'ports':[{'containerPort':8080}]}]}}}})
+           docs.append({'apiVersion':'v1','kind':'Service','metadata':{'name':'greeter-'+version,'namespace':'exercises'},'spec':{'selector':labels,'ports':[{'name':'http','port':8080,'targetPort':8080}]}})
+          docs.append({'apiVersion':'v1','kind':'Service','metadata':{'name':'greeter','namespace':'exercises'},'spec':{'selector':{'app':'greeter'},'ports':[{'name':'http','port':8080,'targetPort':8080}]}})
+          Path('greeter/manifests/services.yaml').write_text(yaml.safe_dump_all(docs,sort_keys=False))
+          route={'apiVersion':'gateway.networking.k8s.io/v1','kind':'HTTPRoute','metadata':{'name':'greeter','namespace':'exercises'},'spec':{'parentRefs':[{'group':'','kind':'Service','name':'greeter','port':8080}],'rules':[{'backendRefs':[{'name':'greeter-v1','port':8080,'weight':75},{'name':'greeter-v2','port':8080,'weight':25}]}]}}
+          Path('greeter/manifests/route.yaml').write_text(yaml.safe_dump(route,sort_keys=False))
+          p=Path('log-output/reader.js');s=p.read_text();s=s.replace("res.end('file content:","const greeting=process.env.GREETER_URL ? await (await fetch(process.env.GREETER_URL,{signal:AbortSignal.timeout(5000)})).text() : '';res.end('file content:").replace("await p.text());","await p.text()+'\\nGreeter: '+greeting);");p.write_text(s)
+          p=Path('log-output/manifests/deployment.yaml');d=yaml.safe_load(p.read_text());
+          for c in d['spec']['template']['spec']['containers']:
+           c['image']='log-output:5.3'
+           if c['name']=='reader':c.setdefault('env',[]).append({'name':'GREETER_URL','value':'http://greeter:8080'})
+          p.write_text(yaml.safe_dump(d,sort_keys=False))
+          PY
+          kubectl apply -f greeter/manifests
+          istioctl waypoint apply -n exercises --enroll-namespace
+          kubectl -n exercises wait --for=condition=Programmed gateway/waypoint --timeout=240s
+          for d in greeter-v1 greeter-v2; do kubectl -n exercises rollout status deploy/$d --timeout=180s; done
+          docker build -t ping-pong:4.1 ping-pong
+          docker build -t log-output:5.3 log-output
+          k3d image import ping-pong:4.1 log-output:5.3 -c dwk
+          kubectl apply -f ping-pong/manifests
+          kubectl apply -f log-output/manifests
+          kubectl -n exercises rollout status deploy/ping-pong --timeout=180s
+          kubectl -n exercises rollout status deploy/log-output --timeout=180s
+          kubectl -n exercises exec deploy/log-output -c reader -- node -e 'async function run(){let a=0,b=0;for(let i=0;i<100;i++){let r=await fetch("http://127.0.0.1:8080/log");if(!r.ok)throw Error(r.status);let t=await r.text();if(t.includes("Hello from v1"))a++;else if(t.includes("Hello from v2"))b++;else throw Error(t);};console.log(JSON.stringify({v1:a,v2:b})); if(a<60||a>90||b<10||b>40)process.exit(1)}run().catch(e=>{console.error(e);process.exit(1)})' | tee greeter/evidence/traffic.json
+          kubectl -n exercises get httproute greeter -o yaml > greeter/evidence/route-status.yaml
+          sleep 20
+          curl -fsS 'http://127.0.0.1:20001/kiali/api/namespaces/exercises/graph?duration=60s&graphType=versionedApp&includeIdleEdges=false' > greeter/evidence/kiali-graph.json
+          jq -e '.elements.nodes | length>0' greeter/evidence/kiali-graph.json
+          cat > greeter/README.md <<'EOF'
+          # Exercise 5.3 — Greeter service mesh
+          Two greeter deployments expose different greetings. The common Service is an HTTPRoute parent with weights 75/25. Log Output fetches the greeting and displays it. The test sends 100 actual requests through the application and records the distribution and Kiali graph. Tested in k3d, not GKE.
+          EOF
+          printf '\n- [5.3 — Service mesh Greeter](https://github.com/%s/tree/5.3/greeter) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
+          git add greeter log-output README.md; git commit -m 'Exercise 5.3: Greeter service and 75/25 mesh routing'; git pull --rebase origin main; git push origin HEAD:main
+          gh release create 5.3 --target "$(git rev-parse HEAD)" --title 5.3 --notes "Local mesh and traffic split: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - name: Cleanup
         if: always()
         run: k3d cluster delete dwk
