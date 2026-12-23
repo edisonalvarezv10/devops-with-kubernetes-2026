@@ -4,7 +4,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: course-releases
+  group: course-knative
   cancel-in-progress: false
 jobs:
   labs:
@@ -22,7 +22,7 @@ jobs:
           sudo install -m 0755 /tmp/k3d /usr/local/bin/k3d
           mkdir -p /tmp/dwk-share /tmp/dwk-todo
           chmod 0777 /tmp/dwk-share /tmp/dwk-todo
-          k3d cluster create dwk -a 2 --wait -p '8081:80@loadbalancer' --k3s-arg '--disable=traefik@server:0' --image rancher/k3s:v1.34.1-k3s1
+          k3d cluster create dwk -a 2 --wait -p '8081:80@loadbalancer' --k3s-arg '--disable=traefik@server:0'
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
       - name: Verify exercises 5.6 and 5.7
@@ -32,14 +32,14 @@ jobs:
           cat > knative/install.sh <<'EOF'
           #!/bin/bash
           set -euo pipefail
-          kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.24.2/serving-crds.yaml
-          kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.24.2/serving-core.yaml
-          kubectl apply -f https://github.com/knative-extensions/net-kourier/releases/download/knative-v1.24.2/kourier.yaml
+          kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.18.0/serving-crds.yaml
+          kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.18.0/serving-core.yaml
+          kubectl apply -f https://github.com/knative-extensions/net-kourier/releases/download/knative-v1.18.0/kourier.yaml
           kubectl patch configmap config-network -n knative-serving --type merge --patch '{"data":{"ingress-class":"kourier.ingress.networking.knative.dev"}}'
-          kubectl -n knative-serving rollout status deployment/controller --timeout=240s
+          kubectl -n knative-serving rollout status deployment/controller --timeout=300s || { kubectl -n knative-serving get pods -o wide; kubectl -n knative-serving describe pods; kubectl -n knative-serving logs deployment/controller --all-containers --tail=80 || true; exit 1; }
           kubectl -n knative-serving rollout status deployment/webhook --timeout=240s
           kubectl -n kourier-system rollout status deployment/3scale-kourier-gateway --timeout=240s
-          kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.24.2/serving-default-domain.yaml
+          kubectl apply -f https://github.com/knative/serving/releases/download/knative-v1.18.0/serving-default-domain.yaml
           kubectl -n knative-serving wait --for=condition=complete job/default-domain --timeout=180s || true
           EOF
           bash knative/install.sh
@@ -86,7 +86,7 @@ jobs:
           grep -i World knative/traffic-responses.txt
           grep -i Knative knative/traffic-responses.txt
           printf '\n- [5.6 — Knative Serving, scale-to-zero and traffic splitting](https://github.com/%s/tree/5.6/knative) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
-          git add knative README.md; git commit -m 'Exercise 5.6: Knative Serving, scale to zero and traffic splitting'; git push origin HEAD:main
+          git add knative README.md; git commit -m 'Exercise 5.6: Knative Serving, scale to zero and traffic splitting'; git pull --rebase origin main; git push origin HEAD:main
           gh release create 5.6 --target "$(git rev-parse HEAD)" --title 5.6 --notes "Knative in local k3d: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           # Serverless Ping-pong
           kubectl apply -f log-output/namespace.yaml
@@ -115,7 +115,7 @@ jobs:
           kubectl -n exercises rollout status deploy/log-output --timeout=180s
           kubectl -n exercises exec deploy/log-output -c reader -- node -e 'async function run(){const p=await fetch("http://ping-pong.exercises.svc.cluster.local/pingpong");if(!p.ok)throw Error(p.status);console.log(await p.text());const r=await fetch("http://127.0.0.1:8080/log");if(!r.ok)throw Error(r.status);console.log(await r.text());}run().catch(e=>{console.error(e);process.exit(1)})' | tee ping-pong/knative/verified.txt
           printf '\n- [5.7 — Serverless Ping-pong](https://github.com/%s/tree/5.7/ping-pong/knative) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
-          git add ping-pong log-output README.md; git commit -m 'Exercise 5.7: Knative Ping-pong and Log Output integration'; git push origin HEAD:main
+          git add ping-pong log-output README.md; git commit -m 'Exercise 5.7: Knative Ping-pong and Log Output integration'; git pull --rebase origin main; git push origin HEAD:main
           gh release create 5.7 --target "$(git rev-parse HEAD)" --title 5.7 --notes "Local serverless integration: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           
       - name: Cleanup
