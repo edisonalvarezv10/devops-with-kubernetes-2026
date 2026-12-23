@@ -1,0 +1,120 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"argoproj.io/v1alpha1","kind":"Rollout","metadata":{"annotations":{},"name":"ping-pong","namespace":"exercises"},"spec":{"replicas":2,"selector":{"matchLabels":{"app":"ping-pong"}},"strategy":{"canary":{"steps":[{"setWeight":50},{"analysis":{"args":[{"name":"threshold","value":"5"}],"templates":[{"templateName":"namespace-cpu"}]}}]}},"template":{"metadata":{"labels":{"app":"ping-pong"}},"spec":{"containers":[{"env":[{"name":"PORT","value":"8080"},{"name":"PGHOST","value":"postgres"},{"name":"PGPORT","value":"5432"},{"name":"PGUSER","valueFrom":{"secretKeyRef":{"key":"POSTGRES_USER","name":"postgres-auth"}}},{"name":"PGPASSWORD","valueFrom":{"secretKeyRef":{"key":"POSTGRES_PASSWORD","name":"postgres-auth"}}},{"name":"PGDATABASE","valueFrom":{"secretKeyRef":{"key":"POSTGRES_DB","name":"postgres-auth"}}}],"image":"ping-pong:4.1","imagePullPolicy":"IfNotPresent","name":"ping-pong","ports":[{"containerPort":8080}],"readinessProbe":{"failureThreshold":1,"httpGet":{"path":"/healthz","port":8080},"periodSeconds":3,"timeoutSeconds":6}}]}}}}
+    rollout.argoproj.io/revision: "2"
+  creationTimestamp: "2026-12-23T04:01:07Z"
+  generation: 3
+  name: ping-pong
+  namespace: exercises
+  resourceVersion: "1192"
+  uid: bc165887-1545-4fc6-93b0-adf104fd599f
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ping-pong
+  strategy:
+    canary:
+      steps:
+      - setWeight: 50
+      - analysis:
+          analysisRunMetadata: {}
+          args:
+          - name: threshold
+            value: "-0.001"
+          templates:
+          - templateName: namespace-cpu
+  template:
+    metadata:
+      labels:
+        app: ping-pong
+    spec:
+      containers:
+      - env:
+        - name: PORT
+          value: "8080"
+        - name: PGHOST
+          value: postgres
+        - name: PGPORT
+          value: "5432"
+        - name: PGUSER
+          valueFrom:
+            secretKeyRef:
+              key: POSTGRES_USER
+              name: postgres-auth
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: POSTGRES_PASSWORD
+              name: postgres-auth
+        - name: PGDATABASE
+          valueFrom:
+            secretKeyRef:
+              key: POSTGRES_DB
+              name: postgres-auth
+        image: ping-pong:4.4
+        imagePullPolicy: IfNotPresent
+        name: ping-pong
+        ports:
+        - containerPort: 8080
+          protocol: TCP
+        readinessProbe:
+          failureThreshold: 1
+          httpGet:
+            path: /healthz
+            port: 8080
+          periodSeconds: 3
+          timeoutSeconds: 6
+        resources: {}
+status:
+  HPAReplicas: 2
+  abort: true
+  abortedAt: "2026-12-23T04:01:14Z"
+  availableReplicas: 2
+  blueGreen: {}
+  canary:
+    currentStepAnalysisRunStatus:
+      message: Metric "namespace-cpu" assessed Failed due to failed (1) > failureLimit
+        (0)
+      name: ping-pong-74f869f95f-2-1
+      status: Failed
+  conditions:
+  - lastTransitionTime: "2026-12-23T04:01:08Z"
+    lastUpdateTime: "2026-12-23T04:01:08Z"
+    message: Rollout has minimum availability
+    reason: AvailableReason
+    status: "True"
+    type: Available
+  - lastTransitionTime: "2026-12-23T04:01:13Z"
+    lastUpdateTime: "2026-12-23T04:01:13Z"
+    message: Rollout is not healthy
+    reason: RolloutHealthy
+    status: "False"
+    type: Healthy
+  - lastTransitionTime: "2026-12-23T04:01:13Z"
+    lastUpdateTime: "2026-12-23T04:01:13Z"
+    message: RolloutCompleted
+    reason: RolloutCompleted
+    status: "False"
+    type: Completed
+  - lastTransitionTime: "2026-12-23T04:01:14Z"
+    lastUpdateTime: "2026-12-23T04:01:14Z"
+    message: 'Rollout aborted update to revision 2: Metric "namespace-cpu" assessed
+      Failed due to failed (1) > failureLimit (0)'
+    reason: RolloutAborted
+    status: "False"
+    type: Progressing
+  currentPodHash: 74f869f95f
+  currentStepHash: 686598cfb8
+  currentStepIndex: 0
+  message: 'RolloutAborted: Rollout aborted update to revision 2: Metric "namespace-cpu"
+    assessed Failed due to failed (1) > failureLimit (0)'
+  observedGeneration: "3"
+  phase: Degraded
+  readyReplicas: 2
+  replicas: 2
+  selector: app=ping-pong
+  stableRS: 8f4748f46

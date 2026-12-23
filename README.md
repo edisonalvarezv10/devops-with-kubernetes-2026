@@ -69,3 +69,5 @@ Course laboratory and Kubernetes manifests. Implementations and integration test
 - [4.7 and 4.8 — Argo CD GitOps](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/4.8/gitops) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51197109368)
 
 - [4.6 — NATS and six-replica broadcaster](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/4.6/broadcaster) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51197822205)
+
+- [4.4 — Canary CPU gate](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/tree/4.4/ping-pong/canary) · [Verification](https://github.com/edisonalvarezv10/devops-with-kubernetes-2026/actions/runs/51242577670)

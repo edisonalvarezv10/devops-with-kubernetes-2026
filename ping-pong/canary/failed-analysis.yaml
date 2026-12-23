@@ -1,0 +1,67 @@
+apiVersion: v1
+items:
+- apiVersion: argoproj.io/v1alpha1
+  kind: AnalysisRun
+  metadata:
+    annotations:
+      rollout.argoproj.io/revision: "2"
+    creationTimestamp: "2026-12-23T04:01:14Z"
+    generation: 2
+    labels:
+      app: ping-pong
+      rollout-type: Step
+      rollouts-pod-template-hash: 74f869f95f
+      step-index: "1"
+    name: ping-pong-74f869f95f-2-1
+    namespace: exercises
+    ownerReferences:
+    - apiVersion: argoproj.io/v1alpha1
+      blockOwnerDeletion: true
+      controller: true
+      kind: Rollout
+      name: ping-pong
+      uid: bc165887-1545-4fc6-93b0-adf104fd599f
+    resourceVersion: "1164"
+    uid: c97da2ee-47e1-459f-824e-53542c02b3f4
+  spec:
+    args:
+    - name: threshold
+      value: "-0.001"
+    metrics:
+    - count: 10
+      failureLimit: 0
+      interval: 30s
+      name: namespace-cpu
+      provider:
+        prometheus:
+          address: http://prom-prometheus-server.monitoring.svc.cluster.local
+          authentication:
+            oauth2: {}
+            sigv4: {}
+          query: sum(rate(container_cpu_usage_seconds_total{job="kubelet-resource",namespace="exercises",container!=""}[5m]))
+      successCondition: len(result) == 1 && result[0] < {{args.threshold}}
+  status:
+    completedAt: "2026-12-23T04:01:14Z"
+    dryRunSummary: {}
+    message: Metric "namespace-cpu" assessed Failed due to failed (1) > failureLimit
+      (0)
+    metricResults:
+    - count: 1
+      failed: 1
+      measurements:
+      - finishedAt: "2026-12-23T04:01:14Z"
+        phase: Failed
+        startedAt: "2026-12-23T04:01:14Z"
+        value: '[0.0006388714570000008]'
+      metadata:
+        ResolvedPrometheusQuery: sum(rate(container_cpu_usage_seconds_total{job="kubelet-resource",namespace="exercises",container!=""}[5m]))
+      name: namespace-cpu
+      phase: Failed
+    phase: Failed
+    runSummary:
+      count: 1
+      failed: 1
+    startedAt: "2026-12-23T04:01:14Z"
+kind: List
+metadata:
+  resourceVersion: ""

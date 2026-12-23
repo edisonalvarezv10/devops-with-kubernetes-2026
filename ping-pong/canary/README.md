@@ -1,0 +1,2 @@
+# Exercise 4.4 — Canary CPU gate
+Argo Rollouts checks total namespace CPU usage every 30 seconds for ten measurements (five minutes). It aborts on the first value above five CPU cores. For the failure test the threshold was lowered below zero and a new image was requested; the stable ReplicaSet remained active. See CPU query, failed AnalysisRun and aborted Rollout evidence. Tested in a real ephemeral Kubernetes cluster (k3d).
