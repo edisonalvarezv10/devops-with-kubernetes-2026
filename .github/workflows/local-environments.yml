@@ -144,27 +144,11 @@ jobs:
           # Called by CI on a production release tag. Only the dedicated course branch is updated.
           git push origin "$(git rev-parse "$1")":refs/heads/course-production
           EOF
-          cat > .github/workflows/production-promotion.yml <<'EOF'
-          name: Promote tagged release to production
-          on:
-            push:
-              tags: ['prod-*']
-          permissions:
-            contents: write
-          jobs:
-            promote:
-              runs-on: ubuntu-latest
-              steps:
-                - uses: actions/checkout@v4
-                  with:
-                    fetch-depth: 0
-                - run: bash gitops/environments/promote.sh "$GITHUB_REF"
-          EOF
           cat > gitops/environments/README.md <<'EOF'
           # Separate environments
           Staging watches main. Production watches course-production, advanced automatically from prod-* release tags. Staging broadcasts to stdout only and has no database backup. Production reads its webhook endpoint from an externally created Secret and has a nightly pg_dump CronJob writing to a separate PVC (local persistent volume for this lab, not offsite cloud backup). The validation runs in a temporary k3d cluster, not GKE. For a persistent cluster, use registry images and external durable backup storage.
           EOF
-          git add gitops/environments .github/workflows/production-promotion.yml; git commit -m 'Add staging and production configuration and tagged promotion'; git pull --rebase origin main; git push origin HEAD:main
+          git add gitops/environments; git commit -m 'Add staging and production configuration and tagged promotion'; git pull --rebase origin main; git push origin HEAD:main
           # Test the same promotion script that the production tag event invokes.
           git tag prod-lab-4.9
           bash gitops/environments/promote.sh prod-lab-4.9
