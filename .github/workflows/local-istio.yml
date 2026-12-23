@@ -77,14 +77,13 @@ jobs:
           kubectl -n istio-system port-forward svc/kiali 20001:20001 >/tmp/kiali.log 2>&1 &
           for i in $(seq 1 30); do if curl -fsS 'http://127.0.0.1:20001/kiali/api/namespaces' > mesh/bookinfo/kiali-namespaces.json; then break; fi; [ "$i" -lt 30 ] || exit 1; sleep 2; done
           sleep 20
-          curl -fsS 'http://127.0.0.1:20001/kiali/api/namespaces/default/graph?duration=60s&graphType=app&includeIdleEdges=false' > mesh/bookinfo/kiali-graph.json
+          curl -fsS 'http://127.0.0.1:20001/kiali/api/namespaces/graph?namespaces=default&duration=60s&graphType=app&includeIdleEdges=false' > mesh/bookinfo/kiali-graph.json
           jq -e '.elements.nodes | length>0' mesh/bookinfo/kiali-graph.json
           cat > mesh/bookinfo/README.md <<'EOF'
           # Istio ambient Bookinfo
           Real local k3d run of the Istio Getting Started sample, including gateway, ambient enrollment, waypoint, 90/10 HTTPRoute, Prometheus and Kiali graph API. For the graphical UI port-forward svc/kiali in istio-system to port 20001. See the workflow and captured graph.
           EOF
-          printf '\n- [5.2 — Istio ambient and Kiali](https://github.com/%s/tree/5.2/mesh/bookinfo) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
-          git add mesh/bookinfo README.md; git commit -m 'Exercise 5.2: Istio ambient Bookinfo and Kiali evidence'; git pull --rebase origin main; git push origin HEAD:main
+          git add mesh/bookinfo; git commit -m 'Exercise 5.2: Istio ambient Bookinfo and Kiali evidence'; git pull --rebase origin main; git push origin HEAD:main
           gh release create 5.2 --target "$(git rev-parse HEAD)" --title 5.2 --notes "Istio ambient mesh in ephemeral local cluster: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
           # Exercise 5.3: integrate greeter into Log Output and verify actual split.
@@ -140,14 +139,13 @@ jobs:
           kubectl -n exercises exec deploy/log-output -c reader -- node -e 'async function run(){let a=0,b=0;for(let i=0;i<100;i++){let r=await fetch("http://127.0.0.1:8080/log");if(!r.ok)throw Error(r.status);let t=await r.text();if(t.includes("Hello from v1"))a++;else if(t.includes("Hello from v2"))b++;else throw Error(t);};console.log(JSON.stringify({v1:a,v2:b})); if(a<60||a>90||b<10||b>40)process.exit(1)}run().catch(e=>{console.error(e);process.exit(1)})' | tee greeter/evidence/traffic.json
           kubectl -n exercises get httproute greeter -o yaml > greeter/evidence/route-status.yaml
           sleep 20
-          curl -fsS 'http://127.0.0.1:20001/kiali/api/namespaces/exercises/graph?duration=60s&graphType=versionedApp&includeIdleEdges=false' > greeter/evidence/kiali-graph.json
+          curl -fsS 'http://127.0.0.1:20001/kiali/api/namespaces/graph?namespaces=exercises&duration=60s&graphType=versionedApp&includeIdleEdges=false' > greeter/evidence/kiali-graph.json
           jq -e '.elements.nodes | length>0' greeter/evidence/kiali-graph.json
           cat > greeter/README.md <<'EOF'
           # Exercise 5.3 — Greeter service mesh
           Two greeter deployments expose different greetings. The common Service is an HTTPRoute parent with weights 75/25. Log Output fetches the greeting and displays it. The test sends 100 actual requests through the application and records the distribution and Kiali graph. Tested in k3d, not GKE.
           EOF
-          printf '\n- [5.3 — Service mesh Greeter](https://github.com/%s/tree/5.3/greeter) · [Verification](https://github.com/%s/actions/runs/%s)\n' "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" >> README.md
-          git add greeter log-output README.md; git commit -m 'Exercise 5.3: Greeter service and 75/25 mesh routing'; git pull --rebase origin main; git push origin HEAD:main
+          git add greeter log-output; git commit -m 'Exercise 5.3: Greeter service and 75/25 mesh routing'; git pull --rebase origin main; git push origin HEAD:main
           gh release create 5.3 --target "$(git rev-parse HEAD)" --title 5.3 --notes "Local mesh and traffic split: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
       - name: Cleanup
         if: always()
