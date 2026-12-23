@@ -1,0 +1,96 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    cronjob.kubernetes.io/instantiate: manual
+  creationTimestamp: "2026-12-23T04:03:42Z"
+  generation: 1
+  labels:
+    batch.kubernetes.io/controller-uid: efeb6257-ae2f-4d0b-a238-65ef53b1da2a
+    batch.kubernetes.io/job-name: backup-test
+    controller-uid: efeb6257-ae2f-4d0b-a238-65ef53b1da2a
+    job-name: backup-test
+  name: backup-test
+  namespace: production
+  ownerReferences:
+  - apiVersion: batch/v1
+    controller: true
+    kind: CronJob
+    name: postgres-backup
+    uid: 31372e15-d4bd-4d04-8cec-994905976ca8
+  resourceVersion: "1874"
+  uid: efeb6257-ae2f-4d0b-a238-65ef53b1da2a
+spec:
+  backoffLimit: 6
+  completionMode: NonIndexed
+  completions: 1
+  manualSelector: false
+  parallelism: 1
+  podReplacementPolicy: TerminatingOrFailed
+  selector:
+    matchLabels:
+      batch.kubernetes.io/controller-uid: efeb6257-ae2f-4d0b-a238-65ef53b1da2a
+  suspend: false
+  template:
+    metadata:
+      creationTimestamp: null
+      labels:
+        batch.kubernetes.io/controller-uid: efeb6257-ae2f-4d0b-a238-65ef53b1da2a
+        batch.kubernetes.io/job-name: backup-test
+        controller-uid: efeb6257-ae2f-4d0b-a238-65ef53b1da2a
+        job-name: backup-test
+    spec:
+      containers:
+      - args:
+        - pg_dump -h postgres -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /backups/db-$(date
+          +%Y%m%d%H%M%S).dump; find /backups -name "*.dump" -mtime +7 -delete
+        command:
+        - sh
+        - -ec
+        env:
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: POSTGRES_PASSWORD
+              name: postgres-auth
+        envFrom:
+        - secretRef:
+            name: postgres-auth
+        image: postgres:17-alpine
+        imagePullPolicy: IfNotPresent
+        name: backup
+        resources: {}
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        volumeMounts:
+        - mountPath: /backups
+          name: backups
+      dnsPolicy: ClusterFirst
+      restartPolicy: OnFailure
+      schedulerName: default-scheduler
+      securityContext: {}
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: backups
+        persistentVolumeClaim:
+          claimName: postgres-backups
+status:
+  completionTime: "2026-12-23T04:04:02Z"
+  conditions:
+  - lastProbeTime: "2026-12-23T04:04:02Z"
+    lastTransitionTime: "2026-12-23T04:04:02Z"
+    message: Reached expected number of succeeded pods
+    reason: CompletionsReached
+    status: "True"
+    type: SuccessCriteriaMet
+  - lastProbeTime: "2026-12-23T04:04:02Z"
+    lastTransitionTime: "2026-12-23T04:04:02Z"
+    message: Reached expected number of succeeded pods
+    reason: CompletionsReached
+    status: "True"
+    type: Complete
+  ready: 0
+  startTime: "2026-12-23T04:03:42Z"
+  succeeded: 1
+  terminating: 0
+  uncountedTerminatedPods: {}

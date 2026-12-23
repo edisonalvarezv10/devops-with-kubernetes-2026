@@ -1,0 +1,303 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"argoproj.io/v1alpha1","kind":"Application","metadata":{"annotations":{},"name":"todo-production","namespace":"argocd"},"spec":{"destination":{"namespace":"production","server":"https://kubernetes.default.svc"},"project":"default","source":{"path":"gitops/environments/production","repoURL":"https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git","targetRevision":"course-production"},"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}
+  creationTimestamp: "2026-12-23T04:03:35Z"
+  generation: 19
+  name: todo-production
+  namespace: argocd
+  resourceVersion: "1889"
+  uid: f150b0f1-01fe-4afb-b9eb-507503ac76d4
+spec:
+  destination:
+    namespace: production
+    server: https://kubernetes.default.svc
+  project: default
+  source:
+    path: gitops/environments/production
+    repoURL: https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git
+    targetRevision: course-production
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+status:
+  controllerNamespace: argocd
+  health:
+    lastTransitionTime: "2026-12-23T04:04:05Z"
+    status: Healthy
+  history:
+  - deployStartedAt: "2026-12-23T04:03:37Z"
+    deployedAt: "2026-12-23T04:03:39Z"
+    id: 0
+    initiatedBy:
+      automated: true
+    revision: 6dbef239e8aff3318a55dff6bb727e6a7d391247
+    source:
+      path: gitops/environments/production
+      repoURL: https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git
+      targetRevision: course-production
+  operationState:
+    finishedAt: "2026-12-23T04:03:40Z"
+    message: successfully synced (all tasks run)
+    operation:
+      initiatedBy:
+        automated: true
+      retry:
+        limit: 5
+      sync:
+        prune: true
+        revision: 6dbef239e8aff3318a55dff6bb727e6a7d391247
+    phase: Succeeded
+    startedAt: "2026-12-23T04:03:37Z"
+    syncResult:
+      resources:
+      - group: ""
+        hookPhase: Running
+        kind: ConfigMap
+        message: configmap/todo-config created
+        name: todo-config
+        namespace: production
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: ""
+        hookPhase: Running
+        kind: PersistentVolumeClaim
+        message: persistentvolumeclaim/todo-cache created
+        name: todo-cache
+        namespace: production
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: ""
+        hookPhase: Running
+        kind: PersistentVolumeClaim
+        message: persistentvolumeclaim/postgres-backups created
+        name: postgres-backups
+        namespace: production
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: ""
+        hookPhase: Running
+        kind: Service
+        message: service/postgres created
+        name: postgres
+        namespace: production
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: ""
+        hookPhase: Running
+        kind: Service
+        message: service/todo-backend created
+        name: todo-backend
+        namespace: production
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: ""
+        hookPhase: Running
+        kind: Service
+        message: service/todo-app created
+        name: todo-app
+        namespace: production
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: ""
+        hookPhase: Running
+        kind: Service
+        message: service/nats created
+        name: nats
+        namespace: production
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: apps
+        hookPhase: Running
+        images:
+        - nats:2.11-alpine
+        kind: Deployment
+        message: deployment.apps/nats created
+        name: nats
+        namespace: production
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: apps
+        hookPhase: Running
+        images:
+        - broadcaster:4.6
+        kind: Deployment
+        message: deployment.apps/broadcaster created
+        name: broadcaster
+        namespace: production
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: apps
+        hookPhase: Running
+        images:
+        - todo-backend:4.6
+        kind: Deployment
+        message: deployment.apps/todo-backend created
+        name: todo-backend
+        namespace: production
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: apps
+        hookPhase: Running
+        images:
+        - todo-app:4.5
+        kind: Deployment
+        message: deployment.apps/todo-app created
+        name: todo-app
+        namespace: production
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: apps
+        hookPhase: Running
+        images:
+        - postgres:16-alpine
+        kind: StatefulSet
+        message: statefulset.apps/postgres created
+        name: postgres
+        namespace: production
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: batch
+        hookPhase: Running
+        images:
+        - postgres:17-alpine
+        kind: CronJob
+        message: cronjob.batch/postgres-backup created
+        name: postgres-backup
+        namespace: production
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      - group: networking.k8s.io
+        hookPhase: Running
+        kind: Ingress
+        message: ingress.networking.k8s.io/todo-app created
+        name: todo-app
+        namespace: production
+        status: Synced
+        syncPhase: Sync
+        version: v1
+      revision: 6dbef239e8aff3318a55dff6bb727e6a7d391247
+      source:
+        path: gitops/environments/production
+        repoURL: https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git
+        targetRevision: course-production
+  reconciledAt: "2026-12-23T04:03:40Z"
+  resourceHealthSource: appTree
+  resources:
+  - kind: ConfigMap
+    name: todo-config
+    namespace: production
+    status: Synced
+    version: v1
+  - kind: PersistentVolumeClaim
+    name: postgres-backups
+    namespace: production
+    status: Synced
+    version: v1
+  - kind: PersistentVolumeClaim
+    name: todo-cache
+    namespace: production
+    status: Synced
+    version: v1
+  - kind: Service
+    name: nats
+    namespace: production
+    status: Synced
+    version: v1
+  - kind: Service
+    name: postgres
+    namespace: production
+    status: Synced
+    version: v1
+  - kind: Service
+    name: todo-app
+    namespace: production
+    status: Synced
+    version: v1
+  - kind: Service
+    name: todo-backend
+    namespace: production
+    status: Synced
+    version: v1
+  - group: apps
+    kind: Deployment
+    name: broadcaster
+    namespace: production
+    status: Synced
+    version: v1
+  - group: apps
+    kind: Deployment
+    name: nats
+    namespace: production
+    status: Synced
+    version: v1
+  - group: apps
+    kind: Deployment
+    name: todo-app
+    namespace: production
+    status: Synced
+    version: v1
+  - group: apps
+    kind: Deployment
+    name: todo-backend
+    namespace: production
+    status: Synced
+    version: v1
+  - group: apps
+    kind: StatefulSet
+    name: postgres
+    namespace: production
+    status: Synced
+    version: v1
+  - group: batch
+    kind: CronJob
+    name: postgres-backup
+    namespace: production
+    status: Synced
+    version: v1
+  - group: networking.k8s.io
+    kind: Ingress
+    name: todo-app
+    namespace: production
+    status: Synced
+    version: v1
+  sourceHydrator: {}
+  sourceType: Directory
+  summary:
+    externalURLs:
+    - http://production.todo.local/
+    - http://production.todo.local/todos
+    images:
+    - broadcaster:4.6
+    - nats:2.11-alpine
+    - postgres:16-alpine
+    - postgres:17-alpine
+    - todo-app:4.5
+    - todo-backend:4.6
+  sync:
+    comparedTo:
+      destination:
+        namespace: production
+        server: https://kubernetes.default.svc
+      source:
+        path: gitops/environments/production
+        repoURL: https://github.com/edisonalvarezv10/devops-with-kubernetes-2026.git
+        targetRevision: course-production
+    revision: 6dbef239e8aff3318a55dff6bb727e6a7d391247
+    status: Synced
